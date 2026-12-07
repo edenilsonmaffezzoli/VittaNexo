@@ -5,7 +5,7 @@ import { api, FinancialSummary, getErrorMessage } from '../services/api';
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorMessage, PageHeader, PageSkeleton, StatCard } from '../components';
 import { formatCurrency } from '../lib/format';
 
-export default function AdminDashboard() {
+export default function ClientDashboard() {
   const navigate = useNavigate();
 
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
@@ -51,7 +51,7 @@ export default function AdminDashboard() {
               <CalendarDays className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               Agenda geral
             </Button>
-            <Button onClick={() => navigate('/admin/students')}>
+            <Button onClick={() => navigate('/students')}>
               <Users className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               Gerenciar alunos
             </Button>

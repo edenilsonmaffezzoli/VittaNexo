@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { clearSession, setLoginNotice, setStoredMustChangePassword, UserRole } from '../lib/session';
 
 // URL base da API
 // Os caminhos das chamadas já incluem o prefixo "/api". Em desenvolvimento o Vite
@@ -24,20 +25,49 @@ api.interceptors.request.use(
   }
 );
 
+/** Códigos de erro da situação da conta enviados pela API. */
+export const ACCOUNT_ERROR_CODES = {
+  sessaoInvalida: 'SESSAO_INVALIDA',
+  clienteInativo: 'CLIENTE_INATIVO',
+  trocaDeSenhaObrigatoria: 'TROCA_DE_SENHA_OBRIGATORIA',
+} as const;
+
+const CLIENTE_INATIVO_FALLBACK = 'Acesso desativado. Fale com o suporte do VittaNexo';
+
+/** Leva a uma rota do Portal respeitando o base path (ex.: /VittaNexo/ no GitHub Pages). */
+function goTo(path: string) {
+  const target = `${import.meta.env.BASE_URL}${path}`;
+  if (window.location.pathname !== target) {
+    window.location.assign(target);
+  }
+}
+
+function endSession() {
+  clearSession();
+  delete api.defaults.headers.common['Authorization'];
+}
+
 // Interceptor para tratar erros
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
-    // Sessão expirada ou token inválido: limpa a sessão guardada e volta ao login.
-    // O próprio login devolve 401 para senha errada e não deve redirecionar.
+  (error: AxiosError<ApiError>) => {
+    // O próprio login devolve 401 e 403 com a mensagem para a tela e não deve redirecionar.
     const isLoginRequest = error.config?.url?.includes('/api/auth/login');
-    if (error.response?.status === 401 && !isLoginRequest) {
-      localStorage.removeItem('vittanexo_auth_token');
-      localStorage.removeItem('vittanexo_user');
-      delete api.defaults.headers.common['Authorization'];
-      const loginPath = `${import.meta.env.BASE_URL}login`;
-      if (window.location.pathname !== loginPath) {
-        window.location.assign(loginPath);
+    const status = error.response?.status;
+    const code = error.response?.data?.code;
+
+    if (!isLoginRequest) {
+      if (status === 401) {
+        // Sessão expirada ou token inválido: limpa a sessão guardada e volta ao login.
+        endSession();
+        goTo('login');
+      } else if (status === 403 && code === ACCOUNT_ERROR_CODES.clienteInativo) {
+        endSession();
+        setLoginNotice(error.response?.data?.message || CLIENTE_INATIVO_FALLBACK);
+        goTo('login');
+      } else if (status === 403 && code === ACCOUNT_ERROR_CODES.trocaDeSenhaObrigatoria) {
+        setStoredMustChangePassword(true);
+        goTo('change-password');
       }
     }
     return Promise.reject(error);
@@ -55,10 +85,13 @@ export interface LoginResponse {
   user: {
     id: string;
     username: string;
-    role: string;
+    role: UserRole;
     isActive: boolean;
     studentId?: string;
+    clientId?: string;
   };
+  mustChangePassword: boolean;
+  clientId?: string | null;
 }
 
 export interface Student {
@@ -204,6 +237,38 @@ export interface SaveAvailableSlotRequest {
   capacity: number | null;
 }
 
+/** Situação de uma mensalidade da plataforma, calculada pela API a cada consulta. */
+export type ClientInvoiceStatus = 'Paga' | 'EmAberto' | 'Atrasada';
+
+/** Situação financeira de um Cliente com o VittaNexo. */
+export type ClientSituation = 'EmDia' | 'EmAberto' | 'Atrasado';
+
+/** Mensalidade da plataforma (o que o Cliente paga ao VittaNexo). */
+export interface ClientInvoice {
+  id: string;
+  clientId: string;
+  year: number;
+  month: number;
+  amount: number;
+  /** AAAA-MM-DD */
+  dueDate: string;
+  status: ClientInvoiceStatus;
+  paidAt?: string | null;
+  paidAmount?: number | null;
+  paymentMethod?: string | null;
+  observation?: string | null;
+  daysOverdue: number;
+}
+
+/** Conta do Cliente logado (GET /api/client/me), com as mensalidades em aberto e atrasadas. */
+export interface ClientAccount {
+  tradeName: string;
+  situation: ClientSituation;
+  activeStudents: number;
+  maxStudents: number;
+  invoices: ClientInvoice[];
+}
+
 /** Horário de uma data, como o aluno vê ao agendar. */
 export interface DaySlot {
   id: string;
@@ -220,6 +285,8 @@ export interface DaySlot {
 
 export interface ApiError {
   message: string;
+  /** Código da situação da conta (ex.: CLIENTE_INATIVO). */
+  code?: string;
   errors?: Record<string, string[]>;
 }
 

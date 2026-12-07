@@ -6,7 +6,7 @@ import { paymentStatus } from '../lib/status';
 
 interface PaymentRowProps {
   payment: MonthlyPayment;
-  /** Título da linha: competência (aluno) ou nome do aluno (administrador). */
+  /** Título da linha: competência (aluno) ou nome do aluno (Cliente). */
   title?: ReactNode;
   showMethod?: boolean;
 }

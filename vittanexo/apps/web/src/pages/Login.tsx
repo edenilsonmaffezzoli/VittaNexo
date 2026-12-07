@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Lock, UserRound } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
+import { clearLoginNotice, homePath, peekLoginNotice } from '../lib/session';
 import { useAuth } from '../contexts/AuthContext';
 import { Alert, Button, Input } from '../components';
 import { AuthShell } from '../components/AuthShell';
@@ -13,7 +14,12 @@ export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  // Mensagem deixada pelo interceptador quando a sessão foi encerrada (ex.: Cliente desativado).
+  const [error, setError] = useState(peekLoginNotice);
+
+  useEffect(() => {
+    clearLoginNotice();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,8 +33,9 @@ export default function Login() {
     setError('');
 
     try {
-      await login(username, password);
-      navigate('/dashboard');
+      // A API devolve 403 com a mensagem para Cliente inativo e Aluno de Cliente inativo.
+      const session = await login(username, password);
+      navigate(session.mustChangePassword ? '/change-password' : homePath(session.user.role), { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao fazer login. Verifique suas credenciais.'));
     } finally {
@@ -37,7 +44,7 @@ export default function Login() {
   };
 
   return (
-    <AuthShell title="Entrar" description="Use o usuário e a senha fornecidos pelo administrador.">
+    <AuthShell title="Entrar" description="Use o usuário e a senha fornecidos pelo seu estúdio.">
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <Input
           label="Usuário"
@@ -83,10 +90,12 @@ export default function Login() {
       <div className="mt-10 rounded-md border border-dashed border-border-subtle bg-white/60 p-4">
         <p className="text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary">Ambiente de demonstração</p>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm">
+          <dt className="text-text-secondary">ADM</dt>
+          <dd className="font-mono text-text-primary">usuarioadm / senhaadm</dd>
+          <dt className="text-text-secondary">Cliente</dt>
+          <dd className="font-mono text-text-primary">clientedemo / senhacliente</dd>
           <dt className="text-text-secondary">Aluno</dt>
           <dd className="font-mono text-text-primary">usuarioteste / senhateste</dd>
-          <dt className="text-text-secondary">Admin</dt>
-          <dd className="font-mono text-text-primary">usuarioadm / senhaadm</dd>
         </dl>
       </div>
     </AuthShell>

@@ -2,20 +2,37 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronRight, KeyRound, LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { api, Student, getErrorMessage } from '../services/api';
-import { Badge, Card, ConfirmDialog, ErrorMessage, Logo, PageHeader, PageSkeleton } from '../components';
+import { api, LoginResponse, Student, getErrorMessage } from '../services/api';
+import {
+  Badge,
+  Card,
+  ChangePasswordForm,
+  ConfirmDialog,
+  ErrorMessage,
+  Logo,
+  Modal,
+  PageHeader,
+  PageSkeleton,
+  useToast,
+} from '../components';
 import { formatCurrency, initials } from '../lib/format';
+import { roleLabel } from '../lib/session';
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const toast = useToast();
+  const { user, logout, updateSession } = useAuth();
+  // Só o Aluno tem cadastro de aluno; o ADM e o Cliente veem apenas os dados da conta.
+  const isStudent = user?.role === 'Student';
 
   const [student, setStudent] = useState<Student | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(isStudent);
   const [error, setError] = useState('');
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const fetchStudent = useCallback(async () => {
+    if (!isStudent) return;
     try {
       const response = await api.get('/api/students/me');
       setStudent(response.data);
@@ -25,7 +42,7 @@ export default function Profile() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isStudent]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
@@ -40,6 +57,13 @@ export default function Profile() {
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  // A API devolve um token novo: os tokens anteriores deixam de valer depois da troca.
+  const handlePasswordChanged = (response: LoginResponse) => {
+    updateSession(response);
+    setChangingPassword(false);
+    toast.success('Senha alterada.');
   };
 
   if (isLoading) return <PageSkeleton stats={0} rows={3} label="Carregando perfil" />;
@@ -67,7 +91,7 @@ export default function Profile() {
           <h2 className="truncate text-heading text-text-primary">{displayName}</h2>
           <p className="mt-0.5 truncate text-body-sm text-text-secondary">{student?.email || user?.username}</p>
           <div className="mt-3">
-            <Badge label={user?.role === 'Admin' ? 'Administrador' : 'Aluno'} tone="brand" />
+            <Badge label={roleLabel(user?.role)} tone="brand" />
           </div>
         </div>
       </Card>
@@ -92,6 +116,8 @@ export default function Profile() {
           <div className="mt-3 space-y-1">
             <button
               type="button"
+              onClick={() => setChangingPassword(true)}
+              aria-haspopup="dialog"
               className="flex h-12 w-full items-center gap-3 rounded-md px-3 text-left text-body-sm font-medium text-text-primary transition-colors hover:bg-surface-default"
             >
               <KeyRound className="h-[18px] w-[18px] text-text-secondary" strokeWidth={1.75} aria-hidden="true" />
@@ -114,6 +140,20 @@ export default function Profile() {
         <Logo variant="horizontal" width={120} />
         <p className="text-caption text-text-secondary">Versão 1.0.0 · © {new Date().getFullYear()} VittaNexo</p>
       </footer>
+
+      <Modal
+        open={changingPassword}
+        onClose={() => setChangingPassword(false)}
+        title="Alterar senha"
+        description="Informe a senha atual e escolha uma senha nova."
+        size="sm"
+      >
+        <ChangePasswordForm
+          layout="dialog"
+          onCancel={() => setChangingPassword(false)}
+          onSuccess={handlePasswordChanged}
+        />
+      </Modal>
 
       <ConfirmDialog
         open={confirmLogout}

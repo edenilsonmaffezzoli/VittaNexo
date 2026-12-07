@@ -21,7 +21,7 @@ interface SlotForm {
   capacity: string;
 }
 
-/** Ação esperando confirmação, com os avisos que o administrador precisa ver antes. */
+/** Ação esperando confirmação, com os avisos que o Cliente precisa ver antes. */
 type Pending =
   | { kind: 'delete'; title: string; warnings: string[]; slot: AvailableSlot }
   | { kind: 'default'; title: string; warnings: string[]; value: number };
@@ -118,7 +118,7 @@ export default function AdminSlots() {
     setEditing(null);
   };
 
-  // O fim acompanha o início (+60 min) até o administrador mexer nele.
+  // O fim acompanha o início (+60 min) até o Cliente mexer nele.
   const onStartChange = (value: string) => {
     update({ startTime: value, ...(endTouched || !value ? {} : { endTime: addMinutes(value, 60) }) });
   };

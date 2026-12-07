@@ -1,78 +1,81 @@
 import { createContext, useContext, useState, ReactNode } from 'react';
-import { api } from '../services/api';
+import { api, LoginResponse } from '../services/api';
+import { clearSession, readSession, SessionUser, StoredSession, UserRole, writeSession } from '../lib/session';
 
-interface User {
-  id: string;
-  username: string;
-  role: 'Student' | 'Admin';
-  studentId?: string;
-}
+export type { UserRole };
+export type User = SessionUser;
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
+  /** Usuário com senha provisória: precisa criar a senha nova antes de usar o sistema. */
+  mustChangePassword: boolean;
+  /** Cliente do usuário (Cliente e Aluno); nulo para o ADM. */
+  clientId: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<LoginResponse>;
+  /** Troca o token e os dados do usuário, por exemplo depois da troca de senha. */
+  updateSession: (response: LoginResponse) => void;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const TOKEN_KEY = 'vittanexo_auth_token';
-const USER_KEY = 'vittanexo_user';
+function toSession(response: LoginResponse): StoredSession {
+  const clientId = response.clientId ?? response.user.clientId ?? undefined;
+  return {
+    token: response.token,
+    user: { ...response.user, clientId },
+    mustChangePassword: !!response.mustChangePassword,
+  };
+}
 
 /** Sessão salva no navegador. A leitura é síncrona, então entra direto no estado inicial. */
-function readStoredSession(): { token: string | null; user: User | null } {
-  try {
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    const storedUser = localStorage.getItem(USER_KEY);
-    if (storedToken && storedUser) {
-      api.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
-      return { token: storedToken, user: JSON.parse(storedUser) };
-    }
-  } catch (error) {
-    console.error('Erro ao carregar auth:', error);
+function readStoredSession(): StoredSession | null {
+  const session = readSession();
+  if (session) {
+    api.defaults.headers.common['Authorization'] = `Bearer ${session.token}`;
   }
-  return { token: null, user: null };
+  return session;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState(readStoredSession);
-  const [user, setUser] = useState<User | null>(initial.user);
-  const [token, setToken] = useState<string | null>(initial.token);
+  const [session, setSession] = useState<StoredSession | null>(readStoredSession);
   // Mantido no contrato do contexto: a sessão já está disponível no primeiro render.
   const isLoading = false;
 
-  const login = async (username: string, password: string) => {
-    const response = await api.post('/api/auth/login', { username, password });
-    const { token: newToken, user: userData } = response.data;
-
+  const updateSession = (response: LoginResponse) => {
+    const next = toSession(response);
     // Usar localStorage para o token (em produção, considerar cookies seguros)
-    localStorage.setItem(TOKEN_KEY, newToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(userData));
+    writeSession(next);
+    api.defaults.headers.common['Authorization'] = `Bearer ${next.token}`;
+    setSession(next);
+  };
 
-    setToken(newToken);
-    setUser(userData);
-    api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
+  const login = async (username: string, password: string) => {
+    const response = await api.post<LoginResponse>('/api/auth/login', { username, password });
+    updateSession(response.data);
+    return response.data;
   };
 
   const logout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+    clearSession();
     delete api.defaults.headers.common['Authorization'];
-    setToken(null);
-    setUser(null);
+    setSession(null);
   };
 
   return (
     <AuthContext.Provider
       value={{
-        user,
-        token,
+        user: session?.user ?? null,
+        token: session?.token ?? null,
+        mustChangePassword: session?.mustChangePassword ?? false,
+        clientId: session?.user.clientId ?? null,
         isLoading,
-        isAuthenticated: !!token && !!user,
+        isAuthenticated: !!session,
         login,
+        updateSession,
         logout,
       }}
     >

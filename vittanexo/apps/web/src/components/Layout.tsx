@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import clsx from 'clsx';
-import { BarChart3, CalendarClock, CalendarDays, Home, LogOut, Menu, UserRound, Users, Wallet, X } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { BarChart3, Building2, CalendarClock, CalendarDays, Home, LogOut, Menu, UserRound, Users, Wallet, X } from 'lucide-react';
+import { useAuth, UserRole } from '../contexts/AuthContext';
 import { Logo } from './Logo';
+import { ClientBillingBanner } from './ClientBillingBanner';
 import { initials } from '../lib/format';
+import { roleLabel } from '../lib/session';
 
 const studentLinks = [
   { to: '/dashboard', label: 'Início', icon: Home },
@@ -13,22 +15,39 @@ const studentLinks = [
   { to: '/profile', label: 'Perfil', icon: UserRound },
 ];
 
-const adminLinks = [
+const clientLinks = [
   { to: '/dashboard', label: 'Painel', icon: BarChart3 },
   { to: '/schedule', label: 'Agenda geral', icon: CalendarDays },
-  { to: '/admin/slots', label: 'Horários', icon: CalendarClock },
-  { to: '/admin/students', label: 'Alunos', icon: Users },
+  { to: '/slots', label: 'Horários', icon: CalendarClock },
+  { to: '/students', label: 'Alunos', icon: Users },
   { to: '/payments', label: 'Financeiro', icon: Wallet },
   { to: '/profile', label: 'Perfil', icon: UserRound },
 ];
 
-function NavItems({ links, onNavigate }: { links: typeof studentLinks; onNavigate?: () => void }) {
+const adminLinks = [
+  // "end" evita que o Painel (/admin) fique ativo nas telas de Clientes (/admin/clients).
+  { to: '/admin', label: 'Painel', icon: BarChart3, end: true },
+  { to: '/admin/clients', label: 'Clientes', icon: Building2 },
+  { to: '/profile', label: 'Perfil', icon: UserRound },
+];
+
+type NavLinkItem = { to: string; label: string; icon: typeof Home; end?: boolean };
+
+/** Menu, rótulo da seção e nome do perfil para cada perfil (Requisitos 14.1 a 14.3). */
+const roleNav: Record<UserRole, { links: NavLinkItem[]; section: string }> = {
+  Admin: { links: adminLinks, section: 'Plataforma' },
+  Client: { links: clientLinks, section: 'Gestão' },
+  Student: { links: studentLinks, section: 'Minha conta' },
+};
+
+function NavItems({ links, onNavigate }: { links: NavLinkItem[]; onNavigate?: () => void }) {
   return (
     <nav aria-label="Navegação principal" className="flex flex-col gap-1">
-      {links.map(({ to, label, icon: Icon }) => (
+      {links.map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={to}
           to={to}
+          end={end}
           onClick={onNavigate}
           className={({ isActive }) =>
             clsx(
@@ -62,7 +81,6 @@ function NavItems({ links, onNavigate }: { links: typeof studentLinks; onNavigat
 
 function UserBlock({ onLogout }: { onLogout: () => void }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
   return (
     <div className="flex items-center gap-3 rounded-md border border-border-subtle/70 bg-surface-default/60 p-3">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-ink font-display text-body-sm font-bold text-white">
@@ -70,7 +88,7 @@ function UserBlock({ onLogout }: { onLogout: () => void }) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-body-sm font-semibold text-text-primary">{user?.username}</p>
-        <p className="text-caption text-text-secondary">{isAdmin ? 'Administrador' : 'Aluno'}</p>
+        <p className="text-caption text-text-secondary">{roleLabel(user?.role)}</p>
       </div>
       <button
         type="button"
@@ -91,7 +109,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const links = user?.role === 'Admin' ? adminLinks : studentLinks;
+  const nav = roleNav[user?.role ?? 'Student'];
+  const links = nav.links;
 
   const handleLogout = () => {
     logout();
@@ -133,7 +152,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
         <div className="flex-1 overflow-y-auto px-3 pt-2">
           <p className="px-3 pb-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary/80">
-            {user?.role === 'Admin' ? 'Gestão' : 'Minha conta'}
+            {nav.section}
           </p>
           <NavItems links={links} />
         </div>
@@ -160,6 +179,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+          <ClientBillingBanner />
           <div key={location.pathname} className="animate-fade-in">
             {children}
           </div>

@@ -24,8 +24,8 @@ export default function ForgotPassword() {
     setMessage('');
 
     try {
-      // Funcionalidade em desenvolvimento
-      setMessage('Funcionalidade em desenvolvimento. Entre em contato com o administrador.');
+      // Sem e-mail de recuperação no MVP: o estúdio redefine a senha do aluno (Requisito 10).
+      setMessage('Fale com o seu estúdio para redefinir a senha.');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao processar solicitação'));
     } finally {

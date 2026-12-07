@@ -1,23 +1,35 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { Loading, ToastProvider } from './components';
+import { AuthProvider, useAuth, UserRole } from './contexts/AuthContext';
+import { ClientAccountProvider } from './contexts/ClientAccountContext';
+import { Loading, PageSkeleton, ToastProvider } from './components';
 import { Layout } from './components/Layout';
+import { homePath } from './lib/session';
 
 // Pages
 import Login from './pages/Login';
 import ForgotPassword from './pages/ForgotPassword';
+import ChangePassword from './pages/ChangePassword';
 import Dashboard from './pages/Dashboard';
 import Schedule from './pages/Schedule';
 import Payments from './pages/Payments';
 import Profile from './pages/Profile';
-import AdminDashboard from './pages/AdminDashboard';
-import AdminStudents from './pages/AdminStudents';
+import ClientDashboard from './pages/ClientDashboard';
+import ClientStudents from './pages/ClientStudents';
 import AdminSchedule from './pages/AdminSchedule';
 import AdminPayments from './pages/AdminPayments';
 import AdminSlots from './pages/AdminSlots';
+import AdminClients from './pages/admin/AdminClients';
+import AdminClientDetail from './pages/admin/AdminClientDetail';
 
+// Carregado sob demanda: só o ADM usa os gráficos (Recharts), que ficam fora do pacote principal.
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+
+const STUDIO_ROLES: UserRole[] = ['Client', 'Student'];
+
+/** Exige sessão e, enquanto houver troca obrigatória, leva à criação de senha nova. */
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, mustChangePassword } = useAuth();
 
   if (isLoading) {
     return <Loading fullScreen message="Carregando..." />;
@@ -27,78 +39,114 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
+  if (mustChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+
   return <Layout>{children}</Layout>;
 }
 
-function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { user, isLoading } = useAuth();
+/** Libera a tela só para os perfis informados; os demais vão para a tela inicial do próprio perfil. */
+function RoleRoute({ roles, children }: { roles: UserRole[]; children: React.ReactNode }) {
+  const { user } = useAuth();
 
-  if (isLoading) {
-    return <Loading fullScreen message="Carregando..." />;
-  }
-
-  if (user?.role !== 'Admin') {
-    return <Navigate to="/dashboard" replace />;
+  if (!user || !roles.includes(user.role)) {
+    return <Navigate to={homePath(user?.role)} replace />;
   }
 
   return <>{children}</>;
 }
 
 function AppRoutes() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, mustChangePassword } = useAuth();
 
   if (isLoading) {
     return <Loading fullScreen message="Carregando..." />;
   }
 
+  const home = !isAuthenticated ? '/login' : mustChangePassword ? '/change-password' : homePath(user?.role);
+  const isStudent = user?.role === 'Student';
+
   return (
     <Routes>
       {/* Public Routes */}
-      <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />} />
-      <Route path="/forgot-password" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <ForgotPassword />} />
-      
-      {/* Protected Routes */}
+      <Route path="/login" element={isAuthenticated ? <Navigate to={home} replace /> : <Login />} />
+      <Route path="/forgot-password" element={isAuthenticated ? <Navigate to={home} replace /> : <ForgotPassword />} />
+
+      {/* Criação de senha nova: só durante a troca obrigatória */}
+      <Route
+        path="/change-password"
+        element={isAuthenticated && mustChangePassword ? <ChangePassword /> : <Navigate to={home} replace />}
+      />
+
+      {/* Cliente e Aluno */}
       <Route path="/dashboard" element={
         <ProtectedRoute>
-          {user?.role === 'Admin' ? <AdminDashboard /> : <Dashboard />}
+          <RoleRoute roles={STUDIO_ROLES}>{isStudent ? <Dashboard /> : <ClientDashboard />}</RoleRoute>
         </ProtectedRoute>
       } />
       <Route path="/schedule" element={
         <ProtectedRoute>
-          {user?.role === 'Admin' ? <AdminSchedule /> : <Schedule />}
+          <RoleRoute roles={STUDIO_ROLES}>{isStudent ? <Schedule /> : <AdminSchedule />}</RoleRoute>
         </ProtectedRoute>
       } />
       <Route path="/payments" element={
         <ProtectedRoute>
-          {user?.role === 'Admin' ? <AdminPayments /> : <Payments />}
+          <RoleRoute roles={STUDIO_ROLES}>{isStudent ? <Payments /> : <AdminPayments />}</RoleRoute>
         </ProtectedRoute>
       } />
+
+      {/* Cliente */}
+      <Route path="/students" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Client']}>
+            <ClientStudents />
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/slots" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Client']}>
+            <AdminSlots />
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+
+      {/* ADM */}
+      <Route path="/admin" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Admin']}>
+            <Suspense fallback={<PageSkeleton stats={4} rows={3} label="Carregando painel" />}>
+              <AdminDashboard />
+            </Suspense>
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/admin/clients" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Admin']}>
+            <AdminClients />
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/admin/clients/:id" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Admin']}>
+            <AdminClientDetail />
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+
+      {/* Todos os perfis */}
       <Route path="/profile" element={
         <ProtectedRoute>
           <Profile />
         </ProtectedRoute>
       } />
 
-      {/* Admin Routes */}
-      <Route path="/admin/students" element={
-        <ProtectedRoute>
-          <AdminRoute>
-            <AdminStudents />
-          </AdminRoute>
-        </ProtectedRoute>
-      } />
-
-      <Route path="/admin/slots" element={
-        <ProtectedRoute>
-          <AdminRoute>
-            <AdminSlots />
-          </AdminRoute>
-        </ProtectedRoute>
-      } />
-
       {/* Default redirect */}
-      <Route path="/" element={<Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="/" element={<Navigate to={home} replace />} />
+      <Route path="*" element={<Navigate to={home} replace />} />
     </Routes>
   );
 }
@@ -106,9 +154,11 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <ToastProvider>
-        <AppRoutes />
-      </ToastProvider>
+      <ClientAccountProvider>
+        <ToastProvider>
+          <AppRoutes />
+        </ToastProvider>
+      </ClientAccountProvider>
     </AuthProvider>
   );
 }

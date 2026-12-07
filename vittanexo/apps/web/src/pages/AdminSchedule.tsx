@@ -46,7 +46,7 @@ export default function AdminSchedule() {
     try {
       await api.post('/api/schedulings/cancel', {
         schedulingId: toCancel.id,
-        reason: 'Cancelado pelo administrador',
+        reason: 'Cancelado pelo estúdio',
       });
       toast.success('Aula cancelada.');
       setToCancel(null);

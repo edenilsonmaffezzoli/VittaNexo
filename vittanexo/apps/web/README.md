@@ -61,8 +61,9 @@ app/                # Rotas do React Router
 
 ## Credenciais de Demonstração
 
+- **ADM (dono da plataforma):** usuarioadm / senhaadm
+- **Cliente (Studio Demo):** clientedemo / senhacliente
 - **Aluno:** usuarioteste / senhateste
-- **Administrador:** usuarioadm / senhaadm
 
 ## API
 

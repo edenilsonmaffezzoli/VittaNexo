@@ -15,7 +15,7 @@ interface ScheduleItemProps {
   actions?: ReactNode;
 }
 
-/** Linha de aula usada nas agendas do aluno e do administrador. */
+/** Linha de aula usada nas agendas do aluno e do Cliente. */
 export function ScheduleItem({ scheduling, showStudent = false, showDate = true, actions }: ScheduleItemProps) {
   const status = schedulingStatus(scheduling.status);
   const parts = dateParts(scheduling.scheduledDate);
