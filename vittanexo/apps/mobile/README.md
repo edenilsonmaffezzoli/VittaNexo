@@ -5,7 +5,7 @@ Aplicativo mobile do sistema VittaNexo para gestão de alunos, agendamentos de a
 ## Tecnologias
 
 - React Native
-- Expo SDK 52
+- Expo SDK 58 (React Native 0.88, React 19.3)
 - TypeScript
 - Expo Router
 - React Native Paper
@@ -14,7 +14,7 @@ Aplicativo mobile do sistema VittaNexo para gestão de alunos, agendamentos de a
 
 ## Pré-requisitos
 
-- Node.js 18+
+- Node.js 20+
 - Expo CLI
 - Android Studio (para desenvolvimento Android)
 - Xcode (para desenvolvimento iOS, apenas macOS)

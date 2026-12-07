@@ -1,4 +1,4 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig, isAxiosError } from 'axios';
 import { Platform } from 'react-native';
 
 // URL base da API - em produção, usar variável de ambiente.
@@ -14,6 +14,7 @@ function resolveBaseUrl(): string {
 
 const API_BASE_URL = resolveBaseUrl();
 
+// eslint-disable-next-line import/no-named-as-default-member -- axios.create é a API documentada do axios
 export const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30000,
@@ -140,7 +141,7 @@ export interface ApiError {
 
 /** Mensagem de erro devolvida pela API, ou `fallback`. */
 export function getErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError<ApiError>(error)) {
+  if (isAxiosError<ApiError>(error)) {
     return error.response?.data?.message || fallback;
   }
   return fallback;

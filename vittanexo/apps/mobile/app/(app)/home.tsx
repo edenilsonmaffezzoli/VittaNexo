@@ -25,8 +25,6 @@ export default function HomeScreen() {
 
   const fetchData = useCallback(async () => {
     try {
-      setError('');
-
       // Buscar dados do aluno
       const studentResponse = await api.get('/api/students/me');
       setStudent(studentResponse.data);
@@ -47,8 +45,14 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
     fetchData();
   }, [fetchData]);
+
+  const retry = () => {
+    setError('');
+    fetchData();
+  };
 
   const onRefresh = () => {
     setIsRefreshing(true);
@@ -60,7 +64,7 @@ export default function HomeScreen() {
   }
 
   if (error) {
-    return <ErrorMessage message={error} onRetry={fetchData} />;
+    return <ErrorMessage message={error} onRetry={retry} />;
   }
 
   const isOverdue = student?.paymentStatus === 'Acesso com pendência';

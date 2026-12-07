@@ -25,14 +25,12 @@ export default function ScheduleScreen() {
   const [showModal, setShowModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const { agendar } = useLocalSearchParams<{ agendar?: string }>();
-  const [showSchedule, setShowSchedule] = useState(agendar === '1');
-
-  useEffect(() => {
-    if (agendar === '1') setShowSchedule(true);
-  }, [agendar]);
+  const [manualOpen, setManualOpen] = useState(false);
+  // Aberto pelo botão da tela ou pelo link do Início (?agendar=1).
+  const showSchedule = manualOpen || agendar === '1';
 
   const closeSchedule = () => {
-    setShowSchedule(false);
+    setManualOpen(false);
     if (agendar) router.setParams({ agendar: undefined });
   };
 
@@ -45,7 +43,6 @@ export default function ScheduleScreen() {
 
   const fetchSchedulings = useCallback(async () => {
     try {
-      setError('');
       const today = toIsoDate();
 
       const endpoint = isAdmin ? '/api/schedulings' : '/api/schedulings/my';
@@ -65,6 +62,11 @@ export default function ScheduleScreen() {
   useEffect(() => {
     fetchSchedulings();
   }, [fetchSchedulings]);
+
+  const retry = () => {
+    setError('');
+    fetchSchedulings();
+  };
 
   const onRefresh = () => {
     setIsRefreshing(true);
@@ -95,7 +97,7 @@ export default function ScheduleScreen() {
   }
 
   if (error) {
-    return <ErrorMessage message={error} onRetry={fetchSchedulings} />;
+    return <ErrorMessage message={error} onRetry={retry} />;
   }
 
   const filteredSchedulings =
@@ -140,7 +142,7 @@ export default function ScheduleScreen() {
               title="Nenhum agendamento"
               message={activeTab === 'upcoming' ? 'Você não tem aulas agendadas' : 'Nenhum histórico de aulas'}
               actionLabel={activeTab === 'upcoming' ? 'Agendar aula' : undefined}
-              onAction={activeTab === 'upcoming' ? () => setShowSchedule(true) : undefined}
+              onAction={activeTab === 'upcoming' ? () => setManualOpen(true) : undefined}
             />
           </AppCard>
         ) : (
@@ -189,7 +191,7 @@ export default function ScheduleScreen() {
         icon={({ size }) => <Plus size={size} color={colors.brand.ink} strokeWidth={2} />}
         style={styles.fab}
         color={colors.brand.ink}
-        onPress={() => setShowSchedule(true)}
+        onPress={() => setManualOpen(true)}
         label="Agendar"
         accessibilityLabel="Agendar aula"
       />

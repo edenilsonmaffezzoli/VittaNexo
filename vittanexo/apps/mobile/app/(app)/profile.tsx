@@ -55,7 +55,6 @@ export default function ProfileScreen() {
 
   const fetchStudent = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/students/me');
       setStudent(response.data);
     } catch (err) {
@@ -66,8 +65,14 @@ export default function ProfileScreen() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
     fetchStudent();
   }, [fetchStudent]);
+
+  const retry = () => {
+    setError('');
+    fetchStudent();
+  };
 
   const handleLogout = () => {
     Alert.alert('Sair', 'Tem certeza que deseja sair?', [
@@ -88,7 +93,7 @@ export default function ProfileScreen() {
   }
 
   if (error) {
-    return <ErrorMessage message={error} onRetry={fetchStudent} />;
+    return <ErrorMessage message={error} onRetry={retry} />;
   }
 
   const name = student?.name || user?.username || '';

@@ -9,11 +9,6 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#FFF8F2",
     "primaryColor": "#102A43",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#102A43"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],

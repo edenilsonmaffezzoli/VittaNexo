@@ -28,10 +28,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    loadStoredAuth();
-  }, []);
-
   const loadStoredAuth = async () => {
     try {
       const storedToken = await tokenStorage.getItem(TOKEN_KEY);
@@ -48,6 +44,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
+    loadStoredAuth();
+  }, []);
 
   const login = async (username: string, password: string) => {
     const response = await api.post('/api/auth/login', { username, password });

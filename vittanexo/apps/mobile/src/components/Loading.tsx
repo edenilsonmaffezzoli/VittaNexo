@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Logo } from './Logo';
 import { colors, spacing, text } from '../theme';
@@ -12,7 +12,7 @@ interface LoadingProps {
 }
 
 export function Loading({ message = 'Carregando...', size = 'large', fullScreen = false, style }: LoadingProps) {
-  const pulse = useRef(new Animated.Value(1)).current;
+  const [pulse] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     if (!fullScreen) return;

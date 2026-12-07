@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Modal, Portal } from 'react-native-paper';
 import { Clock } from 'lucide-react-native';
@@ -27,25 +27,26 @@ interface ScheduleClassSheetProps {
  * são validadas pela API; a tela só mostra a resposta.
  */
 export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled }: ScheduleClassSheetProps) {
-  const days = useMemo(() => {
-    const list: Date[] = [];
-    const base = new Date();
-    for (let i = 0; i < DAYS_AHEAD; i++) list.push(new Date(base.getFullYear(), base.getMonth(), base.getDate() + i));
-    return list;
-  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Próximos 14 dias a partir de hoje (recalculado a cada abertura).
+  const base = new Date();
+  const days = Array.from({ length: DAYS_AHEAD }, (_, i) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + i));
 
-  const [date, setDate] = useState(toIsoDate(new Date()));
+  const [date, setDate] = useState(() => toIsoDate(new Date()));
   const [time, setTime] = useState('');
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    if (visible) {
-      setDate(toIsoDate(new Date()));
-      setTime('');
-      setError('');
-    }
-  }, [visible]);
+  // O formulário volta ao estado inicial ao fechar, para abrir sempre limpo.
+  const reset = () => {
+    setDate(toIsoDate(new Date()));
+    setTime('');
+    setError('');
+  };
+
+  const close = () => {
+    reset();
+    onDismiss();
+  };
 
   // Aceita "1730" ou "17:30" e mostra sempre HH:MM.
   const onTimeChange = (value: string) => {
@@ -73,6 +74,7 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
         startTime: `${time}:00`,
         durationInMinutes: DURATION_MINUTES,
       });
+      reset();
       onScheduled();
     } catch (err) {
       setError(getErrorMessage(err, 'Não foi possível agendar a aula.'));
@@ -83,7 +85,7 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
 
   return (
     <Portal>
-      <Modal visible={visible} onDismiss={isSaving ? undefined : onDismiss} contentContainerStyle={styles.sheet}>
+      <Modal visible={visible} onDismiss={isSaving ? undefined : close} contentContainerStyle={styles.sheet}>
         <View style={styles.handle} />
         <Text style={text.heading}>Agendar aula</Text>
         <Text style={[text.bodySm, styles.subtitle]}>Escolha o dia e o horário de início. A aula dura {DURATION_MINUTES} minutos.</Text>
@@ -127,7 +129,7 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
         {error ? <InlineAlert tone="error" message={error} /> : null}
 
         <AppButton title="Agendar" onPress={handleSubmit} loading={isSaving} fullWidth size="large" />
-        <AppButton title="Cancelar" variant="tertiary" onPress={onDismiss} disabled={isSaving} fullWidth style={styles.cancel} />
+        <AppButton title="Cancelar" variant="tertiary" onPress={close} disabled={isSaving} fullWidth style={styles.cancel} />
       </Modal>
     </Portal>
   );

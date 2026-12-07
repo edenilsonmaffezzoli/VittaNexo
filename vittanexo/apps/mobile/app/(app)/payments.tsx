@@ -14,7 +14,6 @@ export default function PaymentsScreen() {
 
   const fetchPayments = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/payments/my');
       setPayments(response.data);
     } catch (err) {
@@ -26,8 +25,14 @@ export default function PaymentsScreen() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
     fetchPayments();
   }, [fetchPayments]);
+
+  const retry = () => {
+    setError('');
+    fetchPayments();
+  };
 
   const onRefresh = () => {
     setIsRefreshing(true);
@@ -39,7 +44,7 @@ export default function PaymentsScreen() {
   }
 
   if (error) {
-    return <ErrorMessage message={error} onRetry={fetchPayments} />;
+    return <ErrorMessage message={error} onRetry={retry} />;
   }
 
   const totalPending = payments.filter((p) => p.status === 'Pending' || p.status === 'Overdue').reduce((sum, p) => sum + p.amount, 0);
