@@ -10,3 +10,4 @@ export { InlineAlert } from './Alert';
 export { StatCard } from './StatCard';
 export { Logo } from './Logo';
 export { ScheduleClassSheet } from './ScheduleClassSheet';
+export { ConfirmDialog } from './ConfirmDialog';

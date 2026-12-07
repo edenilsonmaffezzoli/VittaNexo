@@ -162,7 +162,7 @@ Legenda de prioridade:
 4. Quais são os dias e horários de funcionamento? Há dias sem aula (feriados, recesso)?
 
 **Sugestão provisória (não aprovada):** duração única, grade fixa de horários e funcionamento definido por dia da semana.
-**Resposta do usuário:** _(a preencher)_
+**Resposta do usuário (aprovada):** o Administrador cadastra uma grade semanal fixa de horários liberados (dia da semana, início e fim), que vale para todas as semanas até ser alterada. O Aluno só agenda em um horário liberado. Ao cadastrar, a sugestão é a próxima hora cheia, com 60 minutos; o Administrador pode mudar início e fim.
 
 #### PEND-02: Capacidade e definição de conflito
 
@@ -175,7 +175,7 @@ Legenda de prioridade:
 3. O mesmo Aluno pode ter dois agendamentos sobrepostos? (Entendemos que não.)
 
 **Sugestão provisória (não aprovada):** conflito = o mesmo Aluno com dois agendamentos sobrepostos, ou horário que já atingiu a capacidade informada em (1).
-**Resposta do usuário:** _(a preencher)_
+**Resposta do usuário (aprovada):** cada horário aceita até uma lotação máxima de pessoas. Existe uma lotação padrão; o horário pode ter lotação própria, que tem prioridade, e sem ela vale a padrão. O mesmo Aluno não pode ter dois agendamentos sobrepostos. O Administrador pode passar da lotação. Ao remover um horário ou reduzir a lotação, os agendamentos existentes são mantidos e só os novos ficam bloqueados; o Administrador é avisado quando há aulas marcadas no horário ou dias acima da lotação. O Aluno vê as vagas restantes de cada horário, sem os nomes dos outros alunos.
 
 #### PEND-03: Horários bloqueados
 

@@ -15,6 +15,8 @@ public class VittaNexoDbContext : DbContext
     public DbSet<TimeBlock> TimeBlocks => Set<TimeBlock>();
     public DbSet<MonthlyPayment> MonthlyPayments => Set<MonthlyPayment>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<AvailableSlot> AvailableSlots => Set<AvailableSlot>();
+    public DbSet<SettingParameter> SettingParameters => Set<SettingParameter>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -101,6 +103,22 @@ public class VittaNexoDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.DayOfWeek).HasConversion<int>();
             entity.Property(e => e.Reason).HasMaxLength(500);
+        });
+
+        // AvailableSlot (grade semanal de horários liberados)
+        modelBuilder.Entity<AvailableSlot>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DayOfWeek).HasConversion<int>();
+            entity.HasIndex(e => new { e.DayOfWeek, e.StartTime });
+        });
+
+        // SettingParameter
+        modelBuilder.Entity<SettingParameter>(entity =>
+        {
+            entity.HasKey(e => e.Key);
+            entity.Property(e => e.Key).HasMaxLength(100);
+            entity.Property(e => e.Value).HasMaxLength(1000).IsRequired();
         });
 
         // MonthlyPayment

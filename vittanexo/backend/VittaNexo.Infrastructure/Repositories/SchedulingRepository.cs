@@ -67,17 +67,45 @@ public class SchedulingRepository : ISchedulingRepository
             .ToListAsync();
     }
 
-    public async Task<bool> HasConflictAsync(DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
+    private IQueryable<Scheduling> ActiveInWindow(DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId)
     {
+        var day = date.Date;
         var query = _context.Schedulings
-            .Where(s => s.ScheduledDate == date.Date
+            .Where(s => s.ScheduledDate == day
                 && s.Status != SchedulingStatus.Cancelled
-                && ((s.StartTime < endTime && s.EndTime > startTime)));
+                && s.StartTime < endTime
+                && s.EndTime > startTime);
 
         if (excludeId.HasValue)
             query = query.Where(s => s.Id != excludeId.Value);
 
-        return await query.AnyAsync();
+        return query;
+    }
+
+    public async Task<int> CountActiveInWindowAsync(DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
+    {
+        return await ActiveInWindow(date, startTime, endTime, excludeId).CountAsync();
+    }
+
+    public async Task<bool> StudentHasActiveInWindowAsync(Guid studentId, DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
+    {
+        return await ActiveInWindow(date, startTime, endTime, excludeId).AnyAsync(s => s.StudentId == studentId);
+    }
+
+    public async Task<IReadOnlyList<Scheduling>> GetActiveBetweenAsync(DateTime fromDate, DateTime? toDate = null)
+    {
+        var from = fromDate.Date;
+        var query = _context.Schedulings
+            .AsNoTracking()
+            .Where(s => s.Status != SchedulingStatus.Cancelled && s.ScheduledDate >= from);
+
+        if (toDate.HasValue)
+        {
+            var to = toDate.Value.Date;
+            query = query.Where(s => s.ScheduledDate <= to);
+        }
+
+        return await query.ToListAsync();
     }
 
     public async Task<Scheduling> CreateAsync(Scheduling scheduling)

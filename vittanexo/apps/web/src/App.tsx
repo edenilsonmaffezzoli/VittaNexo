@@ -14,6 +14,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import AdminStudents from './pages/AdminStudents';
 import AdminSchedule from './pages/AdminSchedule';
 import AdminPayments from './pages/AdminPayments';
+import AdminSlots from './pages/AdminSlots';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -83,6 +84,14 @@ function AppRoutes() {
         <ProtectedRoute>
           <AdminRoute>
             <AdminStudents />
+          </AdminRoute>
+        </ProtectedRoute>
+      } />
+
+      <Route path="/admin/slots" element={
+        <ProtectedRoute>
+          <AdminRoute>
+            <AdminSlots />
           </AdminRoute>
         </ProtectedRoute>
       } />

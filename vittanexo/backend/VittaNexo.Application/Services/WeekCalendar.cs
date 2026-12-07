@@ -14,6 +14,10 @@ public static class WeekCalendar
         return date.Date.AddDays(-daysSinceMonday);
     }
 
+    /// <summary>Data e hora atuais no fuso de São Paulo.</summary>
+    public static DateTime Now(DateTime utcNow) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), SaoPaulo);
+
     /// <summary>Data de hoje no fuso de São Paulo.</summary>
     public static DateTime Today(DateTime utcNow) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), SaoPaulo).Date;

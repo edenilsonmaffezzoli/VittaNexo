@@ -37,6 +37,8 @@ public class SchedulingService : ISchedulingService
     private readonly ISchedulingSeriesRepository _seriesRepository;
     private readonly IStudentRepository _studentRepository;
     private readonly ITimeBlockRepository _timeBlockRepository;
+    private readonly IAvailableSlotRepository _slotRepository;
+    private readonly ISettingRepository _settingRepository;
     private readonly IMonthlyPaymentRepository _paymentRepository;
     private readonly IAuditLogRepository _auditLogRepository;
     private readonly Guid _currentUserId;
@@ -48,6 +50,8 @@ public class SchedulingService : ISchedulingService
         ISchedulingSeriesRepository seriesRepository,
         IStudentRepository studentRepository,
         ITimeBlockRepository timeBlockRepository,
+        IAvailableSlotRepository slotRepository,
+        ISettingRepository settingRepository,
         IMonthlyPaymentRepository paymentRepository,
         IAuditLogRepository auditLogRepository,
         Guid currentUserId,
@@ -58,6 +62,8 @@ public class SchedulingService : ISchedulingService
         _seriesRepository = seriesRepository;
         _studentRepository = studentRepository;
         _timeBlockRepository = timeBlockRepository;
+        _slotRepository = slotRepository;
+        _settingRepository = settingRepository;
         _paymentRepository = paymentRepository;
         _auditLogRepository = auditLogRepository;
         _currentUserId = currentUserId;
@@ -106,14 +112,16 @@ public class SchedulingService : ISchedulingService
                 throw new InvalidOperationException($"Limite de aulas semanais ({student.WeeklyFrequency}) atingido");
         }
 
-        // Verificar conflito de horário
         var endTime = request.StartTime.Add(TimeSpan.FromMinutes(request.DurationInMinutes));
-        if (await _schedulingRepository.HasConflictAsync(request.ScheduledDate, request.StartTime, endTime))
-            throw new InvalidOperationException("Horário já está ocupado");
+        var slot = await RequireSlotAsync(request.ScheduledDate, request.StartTime, endTime);
 
         // Verificar horário bloqueado
         if (await _timeBlockRepository.IsTimeBlockedAsync(request.ScheduledDate.DayOfWeek, request.StartTime, endTime))
             throw new InvalidOperationException("Horário está bloqueado");
+
+        var unavailable = await CheckOccupancyAsync(slot, request.StudentId, request.ScheduledDate, null);
+        if (unavailable != null)
+            throw new InvalidOperationException(unavailable);
 
         // Criar agendamento
         var scheduling = new Scheduling
@@ -161,6 +169,11 @@ public class SchedulingService : ISchedulingService
         if (!await CanStudentScheduleAsync(request.StudentId))
             throw new InvalidOperationException("Aluno está com acesso bloqueado devido a pendências");
 
+        // O horário precisa estar liberado na grade semanal (vale igual para todas as semanas).
+        var slotEnd = request.StartTime.Add(TimeSpan.FromMinutes(request.DurationInMinutes));
+        var slot = await _slotRepository.FindAsync(request.DayOfWeek, request.StartTime, slotEnd)
+            ?? throw new InvalidOperationException(SlotNotReleasedMessage);
+
         // Criar série
         var series = new SchedulingSeries
         {
@@ -204,13 +217,14 @@ public class SchedulingService : ISchedulingService
 
             if (canSchedule)
             {
-                // Verificar conflito
-                if (await _schedulingRepository.HasConflictAsync(currentDate, request.StartTime, endTime))
+                // Verificar lotação e aula do próprio aluno no mesmo horário
+                var unavailable = await CheckOccupancyAsync(slot, request.StudentId, currentDate, null);
+                if (unavailable != null)
                 {
                     result.FailedOccurrences.Add(new FailedOccurrenceDto
                     {
                         Date = currentDate,
-                        Reason = "Horário já está ocupado"
+                        Reason = unavailable
                     });
                     failCount++;
                     continue;
@@ -300,13 +314,15 @@ public class SchedulingService : ISchedulingService
 
         var newEndTime = request.NewStartTime.Add(scheduling.EndTime - scheduling.StartTime);
 
-        // Verificar conflito
-        if (await _schedulingRepository.HasConflictAsync(request.NewDate, request.NewStartTime, newEndTime, request.SchedulingId))
-            throw new InvalidOperationException("Novo horário já está ocupado");
+        var newSlot = await RequireSlotAsync(request.NewDate, request.NewStartTime, newEndTime);
 
         // Verificar horário bloqueado
         if (await _timeBlockRepository.IsTimeBlockedAsync(request.NewDate.DayOfWeek, request.NewStartTime, newEndTime))
             throw new InvalidOperationException("Novo horário está bloqueado");
+
+        var unavailable = await CheckOccupancyAsync(newSlot, scheduling.StudentId, request.NewDate, request.SchedulingId);
+        if (unavailable != null)
+            throw new InvalidOperationException(unavailable);
 
         // Verificar frequência (se não for admin e se for transferência para outra semana)
         var currentWeekStart = GetWeekStart(scheduling.ScheduledDate);
@@ -410,6 +426,30 @@ public class SchedulingService : ISchedulingService
     }
 
     private static DateTime GetWeekStart(DateTime date) => WeekCalendar.StartOfWeek(date);
+
+    internal const string SlotNotReleasedMessage = "Este horário não está liberado na agenda";
+
+    /// <summary>Horário liberado da grade semanal com este dia, início e fim; sem ele não há agendamento.</summary>
+    private async Task<AvailableSlot> RequireSlotAsync(DateTime date, TimeSpan startTime, TimeSpan endTime) =>
+        await _slotRepository.FindAsync(date.DayOfWeek, startTime, endTime)
+            ?? throw new InvalidOperationException(SlotNotReleasedMessage);
+
+    /// <summary>
+    /// Motivo para recusar o horário na data, ou nulo se estiver livre: o aluno já tem aula nele,
+    /// ou o horário atingiu a lotação. O administrador pode passar da lotação.
+    /// </summary>
+    private async Task<string?> CheckOccupancyAsync(AvailableSlot slot, Guid studentId, DateTime date, Guid? excludeId)
+    {
+        if (await _schedulingRepository.StudentHasActiveInWindowAsync(studentId, date, slot.StartTime, slot.EndTime, excludeId))
+            return "O aluno já tem aula neste horário";
+
+        if (_currentUserRole == "Admin")
+            return null;
+
+        var capacity = SlotCapacity.Effective(slot, await SlotCapacity.GetDefaultAsync(_settingRepository));
+        var booked = await _schedulingRepository.CountActiveInWindowAsync(date, slot.StartTime, slot.EndTime, excludeId);
+        return booked >= capacity ? "Horário lotado" : null;
+    }
 
     private async Task<List<SchedulingDto>> MapToDtoList(IEnumerable<Scheduling> schedulings)
     {

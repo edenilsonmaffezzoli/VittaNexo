@@ -18,7 +18,7 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("vittanexo")
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -70,6 +70,37 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.HasIndex("EntityName", "EntityId");
 
                     b.ToTable("AuditLogs", "vittanexo");
+                });
+
+            modelBuilder.Entity("VittaNexo.Domain.Entities.AvailableSlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("Capacity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeSpan>("EndTime")
+                        .HasColumnType("interval");
+
+                    b.Property<TimeSpan>("StartTime")
+                        .HasColumnType("interval");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DayOfWeek", "StartTime");
+
+                    b.ToTable("AvailableSlots", "vittanexo");
                 });
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.MonthlyPayment", b =>
@@ -223,6 +254,25 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.HasIndex("StudentId");
 
                     b.ToTable("SchedulingSeries", "vittanexo");
+                });
+
+            modelBuilder.Entity("VittaNexo.Domain.Entities.SettingParameter", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("SettingParameters", "vittanexo");
                 });
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.Student", b =>

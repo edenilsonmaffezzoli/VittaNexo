@@ -1,11 +1,14 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CalendarDays, Home, UserRound, Wallet } from 'lucide-react-native';
+import { CalendarClock, CalendarDays, Home, UserRound, Wallet } from 'lucide-react-native';
+import { useAuth } from '../../src/contexts/AuthContext';
 import { colors, fonts } from '../../src/theme';
 
 export default function AppLayout() {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin';
   // Altura com a área segura inferior (indicador de início do iPhone, barra de gestos do Android).
   const bottom = Math.max(insets.bottom, 8);
 
@@ -49,6 +52,16 @@ export default function AppLayout() {
           title: 'Agenda',
           headerTitle: 'Minha agenda',
           tabBarIcon: ({ color, size }) => <CalendarDays size={size} color={color} strokeWidth={1.75} />,
+        }}
+      />
+      <Tabs.Screen
+        name="slots"
+        options={{
+          title: 'Horários',
+          headerTitle: 'Horários liberados',
+          // Só o administrador vê esta aba.
+          href: isAdmin ? undefined : null,
+          tabBarIcon: ({ color, size }) => <CalendarClock size={size} color={color} strokeWidth={1.75} />,
         }}
       />
       <Tabs.Screen

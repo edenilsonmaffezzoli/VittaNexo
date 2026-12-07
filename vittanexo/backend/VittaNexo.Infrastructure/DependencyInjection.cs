@@ -16,6 +16,8 @@ public static class DependencyInjection
         services.AddScoped<ISchedulingSeriesRepository, SchedulingSeriesRepository>();
         services.AddScoped<IMonthlyPaymentRepository, MonthlyPaymentRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IAvailableSlotRepository, AvailableSlotRepository>();
+        services.AddScoped<ISettingRepository, SettingRepository>();
 
         return services;
     }

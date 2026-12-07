@@ -105,52 +105,6 @@ builder.Services.AddAuthorization();
 builder.Services.AddInfrastructure();
 
 // Services
-// Registros manuais dos serviços para ter acesso ao HttpContext
-builder.Services.AddScoped<IStudentService>(sp =>
-{
-    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
-    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
-    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
-    
-    var studentRepo = sp.GetRequiredService<IStudentRepository>();
-    var userRepo = sp.GetRequiredService<IUserRepository>();
-    var paymentRepo = sp.GetRequiredService<IMonthlyPaymentRepository>();
-    var schedulingRepo = sp.GetRequiredService<ISchedulingRepository>();
-    var auditRepo = sp.GetRequiredService<IAuditLogRepository>();
-    
-    return new StudentService(studentRepo, userRepo, paymentRepo, schedulingRepo, auditRepo, userId, username);
-});
-
-builder.Services.AddScoped<ISchedulingService>(sp =>
-{
-    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
-    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
-    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
-    var role = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
-    
-    var schedulingRepo = sp.GetRequiredService<ISchedulingRepository>();
-    var seriesRepo = sp.GetRequiredService<ISchedulingSeriesRepository>();
-    var studentRepo = sp.GetRequiredService<IStudentRepository>();
-    var timeBlockRepo = sp.GetRequiredService<ITimeBlockRepository>();
-    var paymentRepo = sp.GetRequiredService<IMonthlyPaymentRepository>();
-    var auditRepo = sp.GetRequiredService<IAuditLogRepository>();
-    
-    return new SchedulingService(schedulingRepo, seriesRepo, studentRepo, timeBlockRepo, paymentRepo, auditRepo, userId, username, role);
-});
-
-builder.Services.AddScoped<IPaymentService>(sp =>
-{
-    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
-    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
-    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
-    
-    var paymentRepo = sp.GetRequiredService<IMonthlyPaymentRepository>();
-    var studentRepo = sp.GetRequiredService<IStudentRepository>();
-    var auditRepo = sp.GetRequiredService<IAuditLogRepository>();
-    
-    return new PaymentService(paymentRepo, studentRepo, auditRepo, userId, username);
-});
-
 builder.Services.AddHttpContextAccessor();
 
 // Registros manuais dos serviços para ter acesso ao HttpContext
@@ -180,10 +134,28 @@ builder.Services.AddScoped<ISchedulingService>(sp =>
     var seriesRepo = sp.GetRequiredService<ISchedulingSeriesRepository>();
     var studentRepo = sp.GetRequiredService<IStudentRepository>();
     var timeBlockRepo = sp.GetRequiredService<ITimeBlockRepository>();
+    var slotRepo = sp.GetRequiredService<IAvailableSlotRepository>();
+    var settingRepo = sp.GetRequiredService<ISettingRepository>();
     var paymentRepo = sp.GetRequiredService<IMonthlyPaymentRepository>();
     var auditRepo = sp.GetRequiredService<IAuditLogRepository>();
     
-    return new SchedulingService(schedulingRepo, seriesRepo, studentRepo, timeBlockRepo, paymentRepo, auditRepo, userId, username, role);
+    return new SchedulingService(schedulingRepo, seriesRepo, studentRepo, timeBlockRepo, slotRepo, settingRepo, paymentRepo, auditRepo, userId, username, role);
+});
+
+builder.Services.AddScoped<IAvailableSlotService>(sp =>
+{
+    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
+    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
+
+    return new AvailableSlotService(
+        sp.GetRequiredService<IAvailableSlotRepository>(),
+        sp.GetRequiredService<ISettingRepository>(),
+        sp.GetRequiredService<ISchedulingRepository>(),
+        sp.GetRequiredService<ITimeBlockRepository>(),
+        sp.GetRequiredService<IAuditLogRepository>(),
+        userId,
+        username);
 });
 
 builder.Services.AddScoped<IPaymentService>(sp =>

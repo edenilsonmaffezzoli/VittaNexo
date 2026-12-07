@@ -178,6 +178,46 @@ export interface TimeBlock {
   isActive: boolean;
 }
 
+/** Horário liberado da grade semanal, com a ocupação de hoje em diante. */
+export interface AvailableSlot {
+  id: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  /** Lotação própria; null quando usa a padrão. */
+  capacity: number | null;
+  effectiveCapacity: number;
+  futureBookings: number;
+  maxOccupancy: number;
+  overCapacityDays: number;
+}
+
+export interface AvailableSlotGrid {
+  defaultCapacity: number;
+  slots: AvailableSlot[];
+}
+
+export interface SaveAvailableSlotRequest {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  capacity: number | null;
+}
+
+/** Horário de uma data, como o aluno vê ao agendar. */
+export interface DaySlot {
+  id: string;
+  startTime: string;
+  endTime: string;
+  capacity: number;
+  booked: number;
+  remaining: number;
+  isPast: boolean;
+  isBlocked: boolean;
+  bookedByMe: boolean;
+  available: boolean;
+}
+
 export interface ApiError {
   message: string;
   errors?: Record<string, string[]>;
