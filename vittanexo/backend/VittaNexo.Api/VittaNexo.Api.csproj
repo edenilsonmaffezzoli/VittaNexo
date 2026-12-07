@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Modelo de configuração: documentação, não vai para o pacote publicado. -->
+    <Content Update="appsettings.*.example.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\VittaNexo.Application\VittaNexo.Application.csproj" />
     <ProjectReference Include="..\VittaNexo.Infrastructure\VittaNexo.Infrastructure.csproj" />
   </ItemGroup>

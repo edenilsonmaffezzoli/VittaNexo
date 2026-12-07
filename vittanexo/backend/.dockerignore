@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/*.user
+**/.vs/
+**/TestResults/
+VittaNexo.Tests/
+scripts/
+docs/
+.config/
+dotnet-tools.json
+**/appsettings.Development.json
+**/appsettings.*.example.json
+**/*.log
+Dockerfile
+.dockerignore

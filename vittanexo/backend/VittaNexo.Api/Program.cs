@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -11,6 +12,37 @@ using VittaNexo.Infrastructure;
 using VittaNexo.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Render (e outros hosts de contêiner) informam a porta pela variável PORT.
+var renderPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(renderPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{renderPort}");
+}
+
+// Atrás do proxy do Render o HTTPS termina no proxy; estes cabeçalhos informam o esquema e o IP originais.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// CORS: só as origens listadas em Cors:AllowedOrigins (separadas por vírgula). Sem lista, nenhuma origem externa.
+var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? string.Empty)
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod();
+        }
+    });
+});
+
+builder.Services.AddHealthChecks();
 
 // Adicionar serviços ao container
 builder.Services.AddControllers();
@@ -188,10 +220,20 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+app.UseForwardedHeaders();
+
+// Em produção o Render força HTTPS na borda; o HSTS orienta o navegador a nunca usar HTTP.
+// Não há redirecionamento HTTP->HTTPS aqui: o tráfego interno do Render (inclusive o health check) chega em HTTP.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHealthChecks("/health");
 
 // Seed de dados iniciais (usuários de demonstração)
 using (var scope = app.Services.CreateScope())
@@ -201,9 +243,13 @@ using (var scope = app.Services.CreateScope())
     
     // Aplica as migrations pendentes (cria o schema "vittanexo" e as tabelas na primeira execução).
     await context.Database.MigrateAsync();
-    
+
+    // Dados de demonstração: sempre em desenvolvimento; fora dele só com Seed:DemoData=true
+    // (ex.: ambiente de testes no Render). Em produção real, deixar desligado.
+    var seedDemoData = app.Environment.IsDevelopment() || configuration.GetValue<bool>("Seed:DemoData");
+
     // Criar usuários de demonstração se não existirem
-    if (!await context.Users.AnyAsync(u => u.Username == "usuarioteste"))
+    if (seedDemoData && !await context.Users.AnyAsync(u => u.Username == "usuarioteste"))
     {
         var testUser = new User
         {
@@ -214,7 +260,7 @@ using (var scope = app.Services.CreateScope())
         context.Users.Add(testUser);
     }
     
-    if (!await context.Users.AnyAsync(u => u.Username == "usuarioadm"))
+    if (seedDemoData && !await context.Users.AnyAsync(u => u.Username == "usuarioadm"))
     {
         var adminUser = new User
         {
@@ -228,8 +274,7 @@ using (var scope = app.Services.CreateScope())
     await context.SaveChangesAsync();
 
     // Vincula o usuário de demonstração a um aluno e cria a mensalidade do mês atual.
-    // Somente em desenvolvimento.
-    if (app.Environment.IsDevelopment())
+    if (seedDemoData)
     {
         var demoUser = await context.Users.FirstAsync(u => u.Username == "usuarioteste");
         if (demoUser.StudentId == null)

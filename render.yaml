@@ -1,0 +1,30 @@
+# Blueprint do Render: API do VittaNexo em contêiner Docker.
+# Render > New > Blueprint > selecione este repositório.
+# Os valores marcados com sync: false são pedidos no painel na criação e nunca ficam no repositório.
+services:
+  - type: web
+    name: vittanexo-api
+    runtime: docker
+    # Oregon fica na mesma região do Supabase (us-west-2), o que reduz a latência até o banco.
+    region: oregon
+    plan: free
+    rootDir: vittanexo/backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      # Pooler de sessão do Supabase (IPv4), com senha. Formato em vittanexo/backend/docs/DEPLOY-RENDER.md.
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      # Gerado pelo Render: chave aleatória de 256 bits para assinar os logins.
+      - key: Jwt__Secret
+        generateValue: true
+      # Cria os usuários de demonstração (usuarioteste / usuarioadm). Ambiente de testes.
+      - key: Seed__DemoData
+        value: "true"
+      # Origens do site/app que podem chamar a API, separadas por vírgula. Ex.: https://vittanexo-web.onrender.com
+      - key: Cors__AllowedOrigins
+        sync: false
