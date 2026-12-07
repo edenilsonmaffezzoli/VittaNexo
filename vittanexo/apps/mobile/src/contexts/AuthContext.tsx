@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, ReactNode } from 'react';
 import { tokenStorage } from '../services/tokenStorage';
+import { isAxiosError } from 'axios';
 import { api } from '../services/api';
 
 interface User {
@@ -28,6 +29,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const clearSession = useCallback(async () => {
+    delete api.defaults.headers.common['Authorization'];
+    setToken(null);
+    setUser(null);
+    await tokenStorage.removeItem(TOKEN_KEY);
+    await tokenStorage.removeItem(USER_KEY);
+  }, []);
+
   const loadStoredAuth = async () => {
     try {
       const storedToken = await tokenStorage.getItem(TOKEN_KEY);
@@ -50,6 +59,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadStoredAuth();
   }, []);
 
+  // Token salvo que a API recusa (expirado ou inválido): encerra a sessão e volta para o login.
+  // A falha do próprio login (usuário ou senha errados) fica com a tela de login.
+  useEffect(() => {
+    const id = api.interceptors.response.use(undefined, async (error: unknown) => {
+      if (
+        isAxiosError(error) &&
+        error.response?.status === 401 &&
+        !error.config?.url?.includes('/api/auth/login')
+      ) {
+        await clearSession();
+      }
+      return Promise.reject(error);
+    });
+    return () => api.interceptors.response.eject(id);
+  }, [clearSession]);
+
   const login = async (username: string, password: string) => {
     const response = await api.post('/api/auth/login', { username, password });
     const { token: newToken, user: userData } = response.data;
@@ -62,13 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
   };
 
-  const logout = async () => {
-    await tokenStorage.removeItem(TOKEN_KEY);
-    await tokenStorage.removeItem(USER_KEY);
-    delete api.defaults.headers.common['Authorization'];
-    setToken(null);
-    setUser(null);
-  };
+  const logout = () => clearSession();
 
   return (
     <AuthContext.Provider

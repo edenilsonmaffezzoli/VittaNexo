@@ -28,13 +28,13 @@ function RootLayoutNav() {
         contentStyle: { backgroundColor: theme.colors.background },
       }}
     >
-      {!isAuthenticated ? (
-        // Rotas públicas (não autenticado)
+      {/* Quando a sessão muda (login, sair ou token recusado), o Expo Router leva para o grupo liberado. */}
+      <Stack.Protected guard={!isAuthenticated}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      ) : (
-        // Rotas autenticadas
+      </Stack.Protected>
+      <Stack.Protected guard={isAuthenticated}>
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
-      )}
+      </Stack.Protected>
     </Stack>
   );
 }

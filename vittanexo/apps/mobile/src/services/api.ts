@@ -34,18 +34,7 @@ api.interceptors.request.use(
   }
 );
 
-// Interceptor para tratar erros de resposta
-api.interceptors.response.use(
-  (response) => response,
-  (error: AxiosError) => {
-    if (error.response?.status === 401) {
-      // Token expirado ou inválido - redirecionar para login
-      // O tratamento real será feito pelo componente que usa a API
-      console.error('Erro de autenticação:', error.message);
-    }
-    return Promise.reject(error);
-  }
-);
+// Resposta 401 (token recusado): o AuthContext encerra a sessão e o app volta para o login.
 
 // Tipos para API
 export interface LoginRequest {
