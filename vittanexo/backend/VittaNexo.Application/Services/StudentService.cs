@@ -14,15 +14,26 @@ public interface IStudentService
     Task<bool> ActivateAsync(Guid id);
     Task<IEnumerable<StudentDto>> GetWithPendingPaymentsAsync();
     Task<bool> HasPaymentPendingAsync(Guid studentId);
+
+    /// <summary>
+    /// Redefine a senha do Usuário do Aluno com uma senha provisória: liga a troca obrigatória e
+    /// invalida os tokens anteriores. Retorna false quando o Aluno não existe (ou é de outro Cliente).
+    /// </summary>
+    Task<bool> ResetPasswordAsync(Guid studentId, string? temporaryPassword);
 }
 
 public class StudentService : IStudentService
 {
+    public const string StudentLimitReachedMessage = "Limite de alunos do plano atingido";
+    public const string ClientNotIdentifiedMessage = "Cliente não identificado";
+
     private readonly IStudentRepository _studentRepository;
     private readonly IUserRepository _userRepository;
     private readonly IMonthlyPaymentRepository _paymentRepository;
     private readonly ISchedulingRepository _schedulingRepository;
     private readonly IAuditLogRepository _auditLogRepository;
+    private readonly IClientRepository _clientRepository;
+    private readonly ITenantContext _tenant;
     private readonly Guid _currentUserId;
     private readonly string _currentUsername;
 
@@ -32,6 +43,8 @@ public class StudentService : IStudentService
         IMonthlyPaymentRepository paymentRepository,
         ISchedulingRepository schedulingRepository,
         IAuditLogRepository auditLogRepository,
+        IClientRepository clientRepository,
+        ITenantContext tenant,
         Guid currentUserId,
         string currentUsername)
     {
@@ -40,6 +53,8 @@ public class StudentService : IStudentService
         _paymentRepository = paymentRepository;
         _schedulingRepository = schedulingRepository;
         _auditLogRepository = auditLogRepository;
+        _clientRepository = clientRepository;
+        _tenant = tenant;
         _currentUserId = currentUserId;
         _currentUsername = currentUsername;
     }
@@ -67,17 +82,27 @@ public class StudentService : IStudentService
 
     public async Task<StudentDto> CreateAsync(CreateStudentRequest request)
     {
+        var clientId = RequireClientId();
+
+        // Senha provisória: validada antes de qualquer gravação
+        PasswordService.ValidateTemporary(request.Password);
+
         // Verificar se o usuário já existe
         if (await _userRepository.ExistsAsync(request.Username))
             throw new InvalidOperationException("Nome de usuário já existe");
 
-        // Criar usuário
+        // Limite de alunos ativos do plano do Cliente
+        await EnsureBelowStudentLimitAsync(clientId);
+
+        // Criar usuário com a senha provisória e troca obrigatória no primeiro acesso.
+        // O User não tem filtro por Cliente, então o vínculo é gravado explicitamente.
         var user = new User
         {
             Username = request.Username,
-            PasswordHash = AuthService.HashPassword(request.Password),
-            Role = UserRole.Student
+            Role = UserRole.Student,
+            ClientId = clientId
         };
+        PasswordService.SetTemporary(user, request.Password);
         await _userRepository.CreateAsync(user);
 
         // Criar student
@@ -120,6 +145,10 @@ public class StudentService : IStudentService
         var student = await _studentRepository.GetByIdAsync(id);
         if (student == null)
             throw new InvalidOperationException("Aluno não encontrado");
+
+        // Reativar pela edição também respeita o limite de alunos do plano
+        if (!student.IsActive && request.IsActive)
+            await EnsureBelowStudentLimitAsync(RequireClientId());
 
         var previousValue = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -192,6 +221,11 @@ public class StudentService : IStudentService
         var student = await _studentRepository.GetByIdAsync(id);
         if (student == null) return false;
 
+        // Já ativo: nada muda e o limite não se aplica
+        if (student.IsActive) return true;
+
+        await EnsureBelowStudentLimitAsync(RequireClientId());
+
         student.IsActive = true;
         student.UpdatedAt = DateTime.UtcNow;
         await _studentRepository.UpdateAsync(student);
@@ -226,6 +260,52 @@ public class StudentService : IStudentService
     public async Task<bool> HasPaymentPendingAsync(Guid studentId)
     {
         return await _paymentRepository.HasOverduePaymentsAsync(studentId);
+    }
+
+    public async Task<bool> ResetPasswordAsync(Guid studentId, string? temporaryPassword)
+    {
+        // O filtro global por Cliente faz o Aluno de outro Cliente aparecer como inexistente (404)
+        var student = await _studentRepository.GetByIdAsync(studentId);
+        if (student == null) return false;
+
+        var user = await _userRepository.GetByIdAsync(student.UserId)
+            ?? throw new InvalidOperationException("Usuário do aluno não encontrado");
+
+        // Grava o hash, liga a troca obrigatória e incrementa o TokenVersion (tokens antigos deixam de valer)
+        PasswordService.SetTemporary(user, temporaryPassword);
+        await _userRepository.UpdateAsync(user);
+
+        // Auditoria sem a senha e sem o hash
+        await _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.ResetPassword,
+            EntityName = nameof(User),
+            EntityId = user.Id,
+            NewValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                StudentId = student.Id,
+                user.Username,
+                user.MustChangePassword
+            })
+        });
+
+        return true;
+    }
+
+    private Guid RequireClientId() =>
+        _tenant.ClientId ?? throw new InvalidOperationException(ClientNotIdentifiedMessage);
+
+    /// <summary>Recusa a operação quando Alunos_Ativos já alcançou o Limite_de_Alunos do Cliente.</summary>
+    private async Task EnsureBelowStudentLimitAsync(Guid clientId)
+    {
+        var client = await _clientRepository.GetByIdAsync(clientId)
+            ?? throw new InvalidOperationException(ClientNotIdentifiedMessage);
+
+        var activeStudents = await _studentRepository.CountActiveForClientAsync(clientId);
+        if (activeStudents >= client.MaxStudents)
+            throw new InvalidOperationException(StudentLimitReachedMessage);
     }
 
     private async Task<StudentDto> MapToDto(Student student)

@@ -30,4 +30,9 @@ public static class AuditOperations
     public const string Login = "LOGIN";
     public const string Logout = "LOGOUT";
     public const string RegisterPayment = "REGISTER_PAYMENT";
+    public const string UndoPayment = "UNDO_PAYMENT";
+    public const string ChangePassword = "CHANGE_PASSWORD";
+    public const string ResetPassword = "RESET_PASSWORD";
+    public const string Activate = "ACTIVATE";
+    public const string Deactivate = "DEACTIVATE";
 }

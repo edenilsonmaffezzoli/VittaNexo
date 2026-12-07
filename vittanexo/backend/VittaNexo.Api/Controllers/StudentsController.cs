@@ -10,7 +10,7 @@ namespace VittaNexo.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Client,Student")]
 public class StudentsController : ControllerBase
 {
     private readonly IStudentService _studentService;
@@ -27,10 +27,10 @@ public class StudentsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista todos os alunos (apenas ADMIN).
+    /// Lista todos os alunos (apenas Cliente).
     /// </summary>
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<StudentDto>>> GetAll([FromQuery] bool? isActive = null)
     {
         var students = await _studentService.GetAllAsync(isActive);
@@ -77,10 +77,10 @@ public class StudentsController : ControllerBase
     }
 
     /// <summary>
-    /// Cria um novo aluno (apenas ADMIN).
+    /// Cria um novo aluno (apenas Cliente).
     /// </summary>
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<StudentDto>> Create([FromBody] CreateStudentRequest request)
     {
         try
@@ -95,10 +95,10 @@ public class StudentsController : ControllerBase
     }
 
     /// <summary>
-    /// Atualiza um aluno (apenas ADMIN).
+    /// Atualiza um aluno (apenas Cliente).
     /// </summary>
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<StudentDto>> Update(Guid id, [FromBody] UpdateStudentRequest request)
     {
         try
@@ -113,10 +113,10 @@ public class StudentsController : ControllerBase
     }
 
     /// <summary>
-    /// Desativa um aluno (apenas ADMIN).
+    /// Desativa um aluno (apenas Cliente).
     /// </summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult> Deactivate(Guid id)
     {
         var result = await _studentService.DeactivateAsync(id);
@@ -127,24 +127,53 @@ public class StudentsController : ControllerBase
     }
 
     /// <summary>
-    /// Ativa um aluno (apenas ADMIN).
+    /// Ativa um aluno (apenas Cliente).
     /// </summary>
     [HttpPost("{id:guid}/activate")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult> Activate(Guid id)
     {
-        var result = await _studentService.ActivateAsync(id);
-        if (!result)
-            return NotFound(new { message = "Aluno não encontrado" });
+        try
+        {
+            var result = await _studentService.ActivateAsync(id);
+            if (!result)
+                return NotFound(new { message = "Aluno não encontrado" });
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>
-    /// Lista alunos com pagamentos pendentes (apenas ADMIN).
+    /// Redefine a senha do aluno com uma senha provisória (apenas Cliente).
+    /// O aluno precisa criar uma senha nova no próximo acesso e os tokens anteriores deixam de valer.
+    /// </summary>
+    [HttpPut("{id:guid}/password")]
+    [Authorize(Roles = "Client")]
+    public async Task<ActionResult> ResetPassword(Guid id, [FromBody] ResetPasswordRequest request)
+    {
+        try
+        {
+            var result = await _studentService.ResetPasswordAsync(id, request?.TemporaryPassword);
+            if (!result)
+                return NotFound(new { message = "Aluno não encontrado" });
+
+            return NoContent();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Lista alunos com pagamentos pendentes (apenas Cliente).
     /// </summary>
     [HttpGet("pending")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<StudentDto>>> GetWithPendingPayments()
     {
         var students = await _studentService.GetWithPendingPaymentsAsync();

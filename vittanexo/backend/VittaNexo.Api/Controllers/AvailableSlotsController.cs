@@ -10,7 +10,7 @@ namespace VittaNexo.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Client,Student")]
 public class AvailableSlotsController : ControllerBase
 {
     private readonly IAvailableSlotService _slotService;
@@ -24,7 +24,7 @@ public class AvailableSlotsController : ControllerBase
     /// Grade semanal com a lotação padrão e a ocupação futura de cada horário.
     /// </summary>
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<AvailableSlotGridDto>> GetGrid()
     {
         return Ok(await _slotService.GetGridAsync());
@@ -34,7 +34,7 @@ public class AvailableSlotsController : ControllerBase
     /// Libera um novo horário na grade semanal.
     /// </summary>
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<AvailableSlotDto>> Create([FromBody] SaveAvailableSlotRequest request)
     {
         try
@@ -51,7 +51,7 @@ public class AvailableSlotsController : ControllerBase
     /// Altera um horário. Os agendamentos já marcados são mantidos.
     /// </summary>
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<AvailableSlotDto>> Update(Guid id, [FromBody] SaveAvailableSlotRequest request)
     {
         try
@@ -69,7 +69,7 @@ public class AvailableSlotsController : ControllerBase
     /// Remove um horário da grade. Os agendamentos já marcados são mantidos.
     /// </summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult> Delete(Guid id)
     {
         return await _slotService.DeleteAsync(id) ? NoContent() : NotFound(new { message = "Horário não encontrado" });
@@ -79,7 +79,7 @@ public class AvailableSlotsController : ControllerBase
     /// Define a lotação padrão, usada pelos horários sem lotação própria.
     /// </summary>
     [HttpPut("default-capacity")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<DefaultCapacityRequest>> SetDefaultCapacity([FromBody] DefaultCapacityRequest request)
     {
         try
@@ -96,7 +96,7 @@ public class AvailableSlotsController : ControllerBase
     /// Horários liberados de uma data, com as vagas restantes (sem os nomes de quem marcou).
     /// </summary>
     [HttpGet("day")]
-    [Authorize(Roles = "Admin,Student")]
+    [Authorize(Roles = "Client,Student")]
     public async Task<ActionResult<IReadOnlyList<DaySlotDto>>> GetDay([FromQuery] DateTime date)
     {
         Guid? studentId = Guid.TryParse(User.FindFirst("studentId")?.Value, out var id) ? id : null;

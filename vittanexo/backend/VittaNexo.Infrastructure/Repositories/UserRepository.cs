@@ -14,10 +14,13 @@ public class UserRepository : IUserRepository
         _context = context;
     }
 
+    // O Client não tem filtro global: vem carregado mesmo sem Cliente no contexto (login, ADM),
+    // o que permite conferir se o Cliente do usuário está ativo.
     public async Task<User?> GetByIdAsync(Guid id)
     {
         return await _context.Users
             .Include(u => u.Student)
+            .Include(u => u.Client)
             .FirstOrDefaultAsync(u => u.Id == id);
     }
 
@@ -25,6 +28,7 @@ public class UserRepository : IUserRepository
     {
         return await _context.Users
             .Include(u => u.Student)
+            .Include(u => u.Client)
             .FirstOrDefaultAsync(u => u.Username == username);
     }
 

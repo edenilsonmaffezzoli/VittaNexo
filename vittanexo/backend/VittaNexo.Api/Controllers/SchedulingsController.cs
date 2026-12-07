@@ -8,7 +8,7 @@ namespace VittaNexo.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Client,Student")]
 public class SchedulingsController : ControllerBase
 {
     private readonly ISchedulingService _schedulingService;
@@ -25,10 +25,10 @@ public class SchedulingsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista todos os agendamentos (apenas ADMIN).
+    /// Lista todos os agendamentos (apenas Cliente).
     /// </summary>
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<SchedulingDto>>> GetAll(
         [FromQuery] DateTime? startDate = null,
         [FromQuery] DateTime? endDate = null,
@@ -57,10 +57,10 @@ public class SchedulingsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista os agendamentos de um aluno específico (apenas ADMIN).
+    /// Lista os agendamentos de um aluno específico (apenas Cliente).
     /// </summary>
     [HttpGet("student/{studentId:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<SchedulingDto>>> GetByStudent(
         Guid studentId,
         [FromQuery] DateTime? startDate = null,
@@ -206,7 +206,7 @@ public class SchedulingsController : ControllerBase
     /// Verifica se o aluno pode agendar (não está com pendência).
     /// </summary>
     [HttpGet("can-schedule/{studentId:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<bool>> CanStudentSchedule(Guid studentId)
     {
         var canSchedule = await _schedulingService.CanStudentScheduleAsync(studentId);

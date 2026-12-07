@@ -13,13 +13,14 @@ public class SchedulingServiceTests
     private readonly Mock<IStudentRepository> _studentRepoMock;
     private readonly Mock<ITimeBlockRepository> _timeBlockRepoMock;
     private readonly Mock<IAvailableSlotRepository> _slotRepoMock;
-    private readonly Mock<ISettingRepository> _settingRepoMock;
+    private readonly Mock<IClientRepository> _clientRepoMock;
     private readonly Mock<IMonthlyPaymentRepository> _paymentRepoMock;
     private readonly Mock<IAuditLogRepository> _auditLogRepoMock;
     private readonly SchedulingService _service;
 
     private static readonly TimeSpan Ten = new(10, 0, 0);
     private static readonly TimeSpan Eleven = new(11, 0, 0);
+    private static readonly Guid ClientId = Guid.NewGuid();
 
     public SchedulingServiceTests()
     {
@@ -28,11 +29,11 @@ public class SchedulingServiceTests
         _studentRepoMock = new Mock<IStudentRepository>();
         _timeBlockRepoMock = new Mock<ITimeBlockRepository>();
         _slotRepoMock = new Mock<IAvailableSlotRepository>();
-        _settingRepoMock = new Mock<ISettingRepository>();
+        _clientRepoMock = new Mock<IClientRepository>();
         _paymentRepoMock = new Mock<IMonthlyPaymentRepository>();
         _auditLogRepoMock = new Mock<IAuditLogRepository>();
 
-        _service = CreateService("Admin");
+        _service = CreateService("Client");
     }
 
     private SchedulingService CreateService(string role) => new(
@@ -41,15 +42,16 @@ public class SchedulingServiceTests
         _studentRepoMock.Object,
         _timeBlockRepoMock.Object,
         _slotRepoMock.Object,
-        _settingRepoMock.Object,
+        _clientRepoMock.Object,
+        new FixedTenantContext(ClientId),
         _paymentRepoMock.Object,
         _auditLogRepoMock.Object,
         Guid.NewGuid(),
-        role == "Admin" ? "testadmin" : "teststudent",
+        role == "Client" ? "testclient" : "teststudent",
         role);
 
     /// <summary>Aluno ativo, sem pendência, com horário 10:00–11:00 liberado e nada ocupado.</summary>
-    private Guid ArrangeBookableStudent(int? slotCapacity = null, int booked = 0, string? defaultCapacity = null)
+    private Guid ArrangeBookableStudent(int? slotCapacity = null, int booked = 0, int defaultCapacity = SlotCapacity.InitialDefault)
     {
         var studentId = Guid.NewGuid();
         var student = new Student { Id = studentId, Name = "Test", WeeklyFrequency = 2, IsActive = true };
@@ -58,7 +60,8 @@ public class SchedulingServiceTests
         _schedulingRepoMock.Setup(r => r.GetWeeklyScheduledCountAsync(studentId, It.IsAny<DateTime>())).ReturnsAsync(0);
         _slotRepoMock.Setup(r => r.FindAsync(It.IsAny<DayOfWeek>(), Ten, Eleven))
             .ReturnsAsync(new AvailableSlot { StartTime = Ten, EndTime = Eleven, Capacity = slotCapacity });
-        _settingRepoMock.Setup(r => r.GetValueAsync(SettingKeys.DefaultSlotCapacity)).ReturnsAsync(defaultCapacity);
+        _clientRepoMock.Setup(r => r.GetByIdAsync(ClientId))
+            .ReturnsAsync(new Client { Id = ClientId, DefaultSlotCapacity = defaultCapacity });
         _schedulingRepoMock.Setup(r => r.CountActiveInWindowAsync(It.IsAny<DateTime>(), Ten, Eleven, null)).ReturnsAsync(booked);
         _schedulingRepoMock.Setup(r => r.StudentHasActiveInWindowAsync(studentId, It.IsAny<DateTime>(), Ten, Eleven, null)).ReturnsAsync(false);
         _timeBlockRepoMock.Setup(r => r.IsTimeBlockedAsync(It.IsAny<DayOfWeek>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>())).ReturnsAsync(false);
@@ -107,7 +110,7 @@ public class SchedulingServiceTests
     [Fact]
     public async Task CreateAsync_ForStudent_Rejects_WhenSlotCapacityIsReached()
     {
-        var studentId = ArrangeBookableStudent(slotCapacity: 3, booked: 3, defaultCapacity: "10");
+        var studentId = ArrangeBookableStudent(slotCapacity: 3, booked: 3, defaultCapacity: 10);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService("Student").CreateAsync(Request(studentId)));
         Assert.Equal("Horário lotado", ex.Message);
@@ -117,7 +120,7 @@ public class SchedulingServiceTests
     public async Task CreateAsync_ForStudent_SlotCapacityHasPriorityOverDefault()
     {
         // Padrão 2 já estaria lotado com 2 alunos; o horário tem lotação própria 3 e ainda tem vaga.
-        var studentId = ArrangeBookableStudent(slotCapacity: 3, booked: 2, defaultCapacity: "2");
+        var studentId = ArrangeBookableStudent(slotCapacity: 3, booked: 2, defaultCapacity: 2);
 
         var result = await CreateService("Student").CreateAsync(Request(studentId));
         Assert.Equal(Ten, result.StartTime);
@@ -126,20 +129,30 @@ public class SchedulingServiceTests
     [Fact]
     public async Task CreateAsync_ForStudent_UsesDefaultCapacity_WhenSlotHasNone()
     {
-        var studentId = ArrangeBookableStudent(slotCapacity: null, booked: 2, defaultCapacity: "2");
+        var studentId = ArrangeBookableStudent(slotCapacity: null, booked: 2, defaultCapacity: 2);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService("Student").CreateAsync(Request(studentId)));
         Assert.Equal("Horário lotado", ex.Message);
     }
 
     [Fact]
-    public async Task CreateAsync_ForAdmin_CanExceedCapacity()
+    public async Task CreateAsync_ForClient_CanExceedCapacity()
     {
         var studentId = ArrangeBookableStudent(slotCapacity: 1, booked: 1);
 
         var result = await _service.CreateAsync(Request(studentId));
         Assert.Equal(Eleven, result.EndTime);
         _schedulingRepoMock.Verify(r => r.CreateAsync(It.IsAny<Scheduling>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ForAdmin_NoLongerExceedsCapacity()
+    {
+        // O ADM não opera a agenda do estúdio: a exceção de lotação passou para o perfil Client.
+        var studentId = ArrangeBookableStudent(slotCapacity: 1, booked: 1);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService("Admin").CreateAsync(Request(studentId)));
+        Assert.Equal("Horário lotado", ex.Message);
     }
 
     [Fact]
@@ -207,7 +220,7 @@ public class SchedulingServiceTests
     }
 
     [Fact]
-    public async Task CanStudentScheduleAsync_ReturnsTrue_ForAdmin()
+    public async Task CanStudentScheduleAsync_ReturnsTrue_ForClient()
     {
         var result = await _service.CanStudentScheduleAsync(Guid.NewGuid());
 
@@ -220,7 +233,7 @@ public class SchedulingServiceTests
         var studentId = Guid.NewGuid();
         _paymentRepoMock.Setup(r => r.HasOverduePaymentsAsync(studentId)).ReturnsAsync(true);
 
-        // O administrador nunca é bloqueado, então a regra precisa ser testada com o perfil Student.
+        // O estúdio (Cliente) nunca é bloqueado, então a regra precisa ser testada com o perfil Student.
         var result = await CreateService("Student").CanStudentScheduleAsync(studentId);
 
         Assert.False(result);

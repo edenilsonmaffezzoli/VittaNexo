@@ -3,9 +3,10 @@ namespace VittaNexo.Domain.Entities;
 /// <summary>
 /// Agendamento de aula.
 /// </summary>
-public class Scheduling
+public class Scheduling : ITenantOwned
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ClientId { get; set; }
     public Guid StudentId { get; set; }
     public DateTime ScheduledDate { get; set; }
     public TimeSpan StartTime { get; set; }

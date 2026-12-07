@@ -28,6 +28,12 @@ public class CreateStudentRequest
     public string Password { get; set; } = string.Empty;
 }
 
+/// <summary>Redefinição da senha de um Aluno pelo Cliente.</summary>
+public class ResetPasswordRequest
+{
+    public string TemporaryPassword { get; set; } = string.Empty;
+}
+
 public class UpdateStudentRequest
 {
     public string Name { get; set; } = string.Empty;

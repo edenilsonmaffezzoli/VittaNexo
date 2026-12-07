@@ -360,10 +360,14 @@ Authorization: Bearer <token>
 
 ## Credenciais de Demonstração
 
-**Aluno:**
-- Usuário: `usuarioteste`
-- Senha: `senhateste`
-
-**Administrador:**
+**ADM (perfil `Admin`, dono da plataforma):**
 - Usuário: `usuarioadm`
 - Senha: `senhaadm`
+
+**Cliente (perfil `Client`, Studio Demo):**
+- Usuário: `clientedemo`
+- Senha: `senhacliente`
+
+**Aluno (perfil `Student`, Studio Demo):**
+- Usuário: `usuarioteste`
+- Senha: `senhateste`

@@ -9,7 +9,7 @@ namespace VittaNexo.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Client,Student")]
 public class PaymentsController : ControllerBase
 {
     private readonly IPaymentService _paymentService;
@@ -22,10 +22,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista todos os pagamentos (apenas ADMIN).
+    /// Lista todos os pagamentos (apenas Cliente).
     /// </summary>
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<MonthlyPaymentDto>>> GetAll(
         [FromQuery] int? year = null,
         [FromQuery] int? month = null,
@@ -36,10 +36,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Obtém um pagamento pelo ID (apenas ADMIN).
+    /// Obtém um pagamento pelo ID (apenas Cliente).
     /// </summary>
     [HttpGet("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<MonthlyPaymentDto>> GetById(Guid id)
     {
         var payment = await _paymentService.GetByIdAsync(id);
@@ -66,10 +66,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista os pagamentos de um aluno específico (apenas ADMIN).
+    /// Lista os pagamentos de um aluno específico (apenas Cliente).
     /// </summary>
     [HttpGet("student/{studentId:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<MonthlyPaymentDto>>> GetByStudent(Guid studentId)
     {
         var payments = await _paymentService.GetByStudentAsync(studentId);
@@ -77,10 +77,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Obtém um pagamento específico do aluno (apenas ADMIN).
+    /// Obtém um pagamento específico do aluno (apenas Cliente).
     /// </summary>
     [HttpGet("student/{studentId:guid}/{year:int}/{month:int}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<MonthlyPaymentDto>> GetByStudentYearMonth(
         Guid studentId, int year, int month)
     {
@@ -92,10 +92,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Registra um pagamento (apenas ADMIN).
+    /// Registra um pagamento (apenas Cliente).
     /// </summary>
     [HttpPost("register")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<MonthlyPaymentDto>> RegisterPayment([FromBody] RegisterPaymentRequest request)
     {
         try
@@ -110,10 +110,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Obtém o resumo financeiro (apenas ADMIN).
+    /// Obtém o resumo financeiro (apenas Cliente).
     /// </summary>
     [HttpGet("summary")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult<FinancialSummaryDto>> GetSummary()
     {
         var summary = await _paymentService.GetFinancialSummaryAsync();
@@ -121,10 +121,10 @@ public class PaymentsController : ControllerBase
     }
 
     /// <summary>
-    /// Gera mensalidades para o mês (apenas ADMIN).
+    /// Gera mensalidades para o mês (apenas Cliente).
     /// </summary>
     [HttpPost("generate/{year:int}/{month:int}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Client")]
     public async Task<ActionResult> GenerateMonthlyPayments(int year, int month)
     {
         await _paymentService.GenerateMonthlyPaymentsAsync(year, month);

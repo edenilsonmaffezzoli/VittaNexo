@@ -9,7 +9,7 @@ namespace VittaNexo.Tests.Unit;
 public class AvailableSlotServiceTests
 {
     private readonly Mock<IAvailableSlotRepository> _slotRepoMock = new();
-    private readonly Mock<ISettingRepository> _settingRepoMock = new();
+    private readonly Mock<IClientRepository> _clientRepoMock = new();
     private readonly Mock<ISchedulingRepository> _schedulingRepoMock = new();
     private readonly Mock<ITimeBlockRepository> _timeBlockRepoMock = new();
     private readonly Mock<IAuditLogRepository> _auditLogRepoMock = new();
@@ -17,16 +17,26 @@ public class AvailableSlotServiceTests
     // Quarta, 9/12/2026, 12:00 em São Paulo (15:00 UTC).
     private static readonly DateTime UtcNow = new(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Wednesday = new(2026, 12, 9);
+    private static readonly Guid ClientId = Guid.NewGuid();
 
-    private AvailableSlotService CreateService() => new(
+    private AvailableSlotService CreateService(Guid? clientId = null) => new(
         _slotRepoMock.Object,
-        _settingRepoMock.Object,
+        _clientRepoMock.Object,
+        new FixedTenantContext(clientId ?? ClientId),
         _schedulingRepoMock.Object,
         _timeBlockRepoMock.Object,
         _auditLogRepoMock.Object,
         Guid.NewGuid(),
-        "testadmin",
+        "testclient",
         () => UtcNow);
+
+    private Client GivenClient(int defaultSlotCapacity)
+    {
+        var client = new Client { Id = ClientId, TradeName = "Estúdio", DefaultSlotCapacity = defaultSlotCapacity };
+        _clientRepoMock.Setup(r => r.GetByIdAsync(ClientId)).ReturnsAsync(client);
+        _clientRepoMock.Setup(r => r.UpdateAsync(It.IsAny<Client>())).ReturnsAsync((Client c) => c);
+        return client;
+    }
 
     private static AvailableSlot Slot(int startHour, int? capacity = null) => new()
     {
@@ -79,7 +89,7 @@ public class AvailableSlotServiceTests
     public async Task GetDayAsync_ShowsRemainingSpots_UsingSlotCapacityFirstThenDefault()
     {
         var me = Guid.NewGuid();
-        _settingRepoMock.Setup(r => r.GetValueAsync(SettingKeys.DefaultSlotCapacity)).ReturnsAsync("2");
+        GivenClient(defaultSlotCapacity: 2);
         _slotRepoMock.Setup(r => r.GetByDayAsync(DayOfWeek.Wednesday)).ReturnsAsync(new[] { Slot(10), Slot(18, capacity: 4), Slot(19) });
         _schedulingRepoMock.Setup(r => r.GetActiveBetweenAsync(Wednesday, Wednesday)).ReturnsAsync(new[]
         {
@@ -108,8 +118,8 @@ public class AvailableSlotServiceTests
     [Fact]
     public async Task GetGridAsync_ReportsFutureBookingsAndDaysOverCapacity()
     {
-        // Há um dia com 3 alunos no horário de 18:00, acima da lotação 2: o administrador precisa ser avisado.
-        _settingRepoMock.Setup(r => r.GetValueAsync(SettingKeys.DefaultSlotCapacity)).ReturnsAsync((string?)null);
+        // Há um dia com 3 alunos no horário de 18:00, acima da lotação 2: o estúdio precisa ser avisado.
+        // Sem Cliente cadastrado para o token, vale a lotação padrão inicial.
         _slotRepoMock.Setup(r => r.GetAllAsync()).ReturnsAsync(new[] { Slot(18, capacity: 2) });
         var nextWeek = Wednesday.AddDays(7);
         _schedulingRepoMock.Setup(r => r.GetActiveBetweenAsync(Wednesday, null)).ReturnsAsync(new[]
@@ -126,5 +136,56 @@ public class AvailableSlotServiceTests
         Assert.Equal(4, slot.FutureBookings);
         Assert.Equal(3, slot.MaxOccupancy);
         Assert.Equal(1, slot.OverCapacityDays);
+    }
+
+    [Fact]
+    public async Task GetGridAsync_UsesDefaultCapacityOfCurrentClient()
+    {
+        GivenClient(defaultSlotCapacity: 7);
+        _slotRepoMock.Setup(r => r.GetAllAsync()).ReturnsAsync(new[] { Slot(18) });
+        _schedulingRepoMock.Setup(r => r.GetActiveBetweenAsync(Wednesday, null)).ReturnsAsync(Array.Empty<Scheduling>());
+
+        var grid = await CreateService().GetGridAsync();
+
+        Assert.Equal(7, grid.DefaultCapacity);
+        Assert.Equal(7, Assert.Single(grid.Slots).EffectiveCapacity);
+    }
+
+    [Fact]
+    public async Task SetDefaultCapacityAsync_SavesOnCurrentClient_AndAudits()
+    {
+        var client = GivenClient(defaultSlotCapacity: 1);
+
+        var result = await CreateService().SetDefaultCapacityAsync(5);
+
+        Assert.Equal(5, result);
+        Assert.Equal(5, client.DefaultSlotCapacity);
+        _clientRepoMock.Verify(r => r.UpdateAsync(client), Times.Once);
+        _auditLogRepoMock.Verify(r => r.CreateAsync(It.Is<AuditLog>(a =>
+            a.EntityName == nameof(Client) && a.EntityId == ClientId
+            && a.PreviousValue!.Contains("1") && a.NewValue!.Contains("5"))), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(501)]
+    public async Task SetDefaultCapacityAsync_Rejects_OutOfRange(int capacity)
+    {
+        GivenClient(defaultSlotCapacity: 1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService().SetDefaultCapacityAsync(capacity));
+        _clientRepoMock.Verify(r => r.UpdateAsync(It.IsAny<Client>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SetDefaultCapacityAsync_Rejects_WhenRequestHasNoClient()
+    {
+        var service = new AvailableSlotService(
+            _slotRepoMock.Object, _clientRepoMock.Object, FixedTenantContext.None,
+            _schedulingRepoMock.Object, _timeBlockRepoMock.Object, _auditLogRepoMock.Object,
+            Guid.NewGuid(), "testadmin", () => UtcNow);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetDefaultCapacityAsync(3));
+        _clientRepoMock.Verify(r => r.UpdateAsync(It.IsAny<Client>()), Times.Never);
     }
 }

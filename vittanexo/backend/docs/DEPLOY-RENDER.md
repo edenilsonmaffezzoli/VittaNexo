@@ -20,7 +20,7 @@ As demais variáveis já vêm do `render.yaml`:
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Swagger desligado, HSTS ligado. |
 | `Jwt__Secret` | gerado pelo Render | Chave aleatória de 256 bits. Trocar o valor derruba os logins abertos. |
-| `Seed__DemoData` | `true` | Cria `usuarioteste` e `usuarioadm`. Desligar (`false`) num ambiente real. |
+| `Seed__DemoData` | `true` | Garante o Cliente "Studio Demo" e os usuários `usuarioadm` (ADM), `clientedemo` (Cliente) e `usuarioteste` (Aluno), além da mensalidade da plataforma do mês atual do Studio Demo. Desligar (`false`) num ambiente real. |
 
 4. Crie o Blueprint. O primeiro deploy compila a imagem e sobe a API.
 
@@ -29,6 +29,7 @@ As demais variáveis já vêm do `render.yaml`:
 - **Porta:** usa a variável `PORT` do Render. Sem ela, escuta na 8080.
 - **Health check:** `GET /health` responde `200 Healthy`. O Render usa esse caminho para decidir se o deploy deu certo.
 - **Banco:** na subida, a API aplica as migrations pendentes no schema `vittanexo` do Supabase. Com um banco já migrado, nada muda.
+- **Migration `AddClients`:** é aplicada sozinha no primeiro deploy depois da gestão de Clientes. Ela cria o Cliente "Studio Demo", vincula a ele os alunos, horários, bloqueios, agendamentos e mensalidades que já existem, copia a lotação padrão e mantém o `usuarioadm` como ADM, sem exigir troca de senha dos usuários antigos. Como mexe em dados reais, faça um backup do Supabase com `pg_dump` antes do push que dispara o deploy e guarde o arquivo fora do repositório. A migration foi testada antes numa cópia local do banco.
 - **HTTPS:** termina no proxy do Render. A API lê `X-Forwarded-Proto` e `X-Forwarded-For` para saber o esquema e o IP de origem.
 - **Região:** `oregon`, a mesma do Supabase (`us-west-2`).
 - **Usuário do contêiner:** sem privilégios (`APP_UID` da imagem oficial).

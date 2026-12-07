@@ -38,12 +38,16 @@ public class SchedulingService : ISchedulingService
     private readonly IStudentRepository _studentRepository;
     private readonly ITimeBlockRepository _timeBlockRepository;
     private readonly IAvailableSlotRepository _slotRepository;
-    private readonly ISettingRepository _settingRepository;
+    private readonly IClientRepository _clientRepository;
+    private readonly ITenantContext _tenant;
     private readonly IMonthlyPaymentRepository _paymentRepository;
     private readonly IAuditLogRepository _auditLogRepository;
     private readonly Guid _currentUserId;
     private readonly string _currentUsername;
     private readonly string _currentUserRole;
+
+    /// <summary>Perfil do estúdio, liberado das regras do Aluno (lotação, limite semanal e pendências).</summary>
+    private const string StudioRole = "Client";
 
     public SchedulingService(
         ISchedulingRepository schedulingRepository,
@@ -51,7 +55,8 @@ public class SchedulingService : ISchedulingService
         IStudentRepository studentRepository,
         ITimeBlockRepository timeBlockRepository,
         IAvailableSlotRepository slotRepository,
-        ISettingRepository settingRepository,
+        IClientRepository clientRepository,
+        ITenantContext tenant,
         IMonthlyPaymentRepository paymentRepository,
         IAuditLogRepository auditLogRepository,
         Guid currentUserId,
@@ -63,7 +68,8 @@ public class SchedulingService : ISchedulingService
         _studentRepository = studentRepository;
         _timeBlockRepository = timeBlockRepository;
         _slotRepository = slotRepository;
-        _settingRepository = settingRepository;
+        _clientRepository = clientRepository;
+        _tenant = tenant;
         _paymentRepository = paymentRepository;
         _auditLogRepository = auditLogRepository;
         _currentUserId = currentUserId;
@@ -101,8 +107,8 @@ public class SchedulingService : ISchedulingService
         if (!await CanStudentScheduleAsync(request.StudentId))
             throw new InvalidOperationException("Aluno está com acesso bloqueado devido a pendências");
 
-        // Se não for admin, verificar frequência semanal
-        if (_currentUserRole != "Admin")
+        // Se não for o estúdio (Cliente), verificar frequência semanal
+        if (_currentUserRole != StudioRole)
         {
             var weekStart = GetWeekStart(request.ScheduledDate);
             var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(request.StudentId, weekStart);
@@ -201,9 +207,9 @@ public class SchedulingService : ISchedulingService
             var daysToAdd = ((int)request.DayOfWeek - (int)currentDate.DayOfWeek + 7) % 7;
             currentDate = currentDate.AddDays(daysToAdd);
 
-            // Se não for admin, verificar frequência semanal
+            // Se não for o estúdio (Cliente), verificar frequência semanal
             bool canSchedule = true;
-            if (_currentUserRole != "Admin")
+            if (_currentUserRole != StudioRole)
             {
                 var weekStart = GetWeekStart(currentDate);
                 var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(request.StudentId, weekStart);
@@ -324,11 +330,11 @@ public class SchedulingService : ISchedulingService
         if (unavailable != null)
             throw new InvalidOperationException(unavailable);
 
-        // Verificar frequência (se não for admin e se for transferência para outra semana)
+        // Verificar frequência (se não for o estúdio e se for transferência para outra semana)
         var currentWeekStart = GetWeekStart(scheduling.ScheduledDate);
         var newWeekStart = GetWeekStart(request.NewDate);
 
-        if (_currentUserRole != "Admin" && currentWeekStart != newWeekStart)
+        if (_currentUserRole != StudioRole && currentWeekStart != newWeekStart)
         {
             var student = await _studentRepository.GetByIdAsync(scheduling.StudentId);
             if (student != null)
@@ -411,8 +417,8 @@ public class SchedulingService : ISchedulingService
 
     public async Task<bool> CanStudentScheduleAsync(Guid studentId)
     {
-        // Admin pode sempre agendar
-        if (_currentUserRole == "Admin")
+        // O estúdio (Cliente) pode sempre agendar
+        if (_currentUserRole == StudioRole)
             return true;
 
         // Verificar se o aluno está com pendência
@@ -436,17 +442,17 @@ public class SchedulingService : ISchedulingService
 
     /// <summary>
     /// Motivo para recusar o horário na data, ou nulo se estiver livre: o aluno já tem aula nele,
-    /// ou o horário atingiu a lotação. O administrador pode passar da lotação.
+    /// ou o horário atingiu a lotação. O estúdio (Cliente) pode passar da lotação.
     /// </summary>
     private async Task<string?> CheckOccupancyAsync(AvailableSlot slot, Guid studentId, DateTime date, Guid? excludeId)
     {
         if (await _schedulingRepository.StudentHasActiveInWindowAsync(studentId, date, slot.StartTime, slot.EndTime, excludeId))
             return "O aluno já tem aula neste horário";
 
-        if (_currentUserRole == "Admin")
+        if (_currentUserRole == StudioRole)
             return null;
 
-        var capacity = SlotCapacity.Effective(slot, await SlotCapacity.GetDefaultAsync(_settingRepository));
+        var capacity = SlotCapacity.Effective(slot, await SlotCapacity.GetDefaultAsync(_clientRepository, _tenant));
         var booked = await _schedulingRepository.CountActiveInWindowAsync(date, slot.StartTime, slot.EndTime, excludeId);
         return booked >= capacity ? "Horário lotado" : null;
     }

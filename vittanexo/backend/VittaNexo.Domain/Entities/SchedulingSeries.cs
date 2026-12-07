@@ -3,9 +3,10 @@ namespace VittaNexo.Domain.Entities;
 /// <summary>
 /// Série de agendamentos recorrentes.
 /// </summary>
-public class SchedulingSeries
+public class SchedulingSeries : ITenantOwned
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ClientId { get; set; }
     public Guid StudentId { get; set; }
     public DayOfWeek DayOfWeek { get; set; }
     public TimeSpan StartTime { get; set; }

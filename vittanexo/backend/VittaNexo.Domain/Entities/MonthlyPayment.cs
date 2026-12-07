@@ -3,9 +3,10 @@ namespace VittaNexo.Domain.Entities;
 /// <summary>
 /// Pagamento mensal.
 /// </summary>
-public class MonthlyPayment
+public class MonthlyPayment : ITenantOwned
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ClientId { get; set; }
     public Guid StudentId { get; set; }
     public int Year { get; set; }
     public int Month { get; set; }

@@ -7,28 +7,32 @@ using VittaNexo.Domain.Entities;
 namespace VittaNexo.Application.Services;
 
 /// <summary>
-/// Lotação dos horários: a do próprio horário tem prioridade; sem ela, vale a padrão.
+/// Lotação dos horários: a do próprio horário tem prioridade; sem ela, vale a padrão do Cliente
+/// (<see cref="Client.DefaultSlotCapacity"/>).
 /// </summary>
 public static class SlotCapacity
 {
-    /// <summary>Lotação padrão enquanto o administrador não define outra (uma pessoa por horário, como antes da grade).</summary>
+    /// <summary>Lotação padrão quando não há Cliente ou valor válido (uma pessoa por horário, como antes da grade).</summary>
     public const int InitialDefault = 1;
-    public const int Max = 500;
+    public const int Min = Client.MinSlotCapacity;
+    public const int Max = Client.MaxSlotCapacity;
 
-    public static async Task<int> GetDefaultAsync(ISettingRepository settings)
+    /// <summary>Lotação padrão do Cliente da requisição. Sem Cliente, vale <see cref="InitialDefault"/>.</summary>
+    public static async Task<int> GetDefaultAsync(IClientRepository clients, ITenantContext tenant)
     {
-        var value = await settings.GetValueAsync(SettingKeys.DefaultSlotCapacity);
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n >= 1
-            ? n
-            : InitialDefault;
+        if (tenant.ClientId is not Guid clientId)
+            return InitialDefault;
+
+        var client = await clients.GetByIdAsync(clientId);
+        return client != null && client.DefaultSlotCapacity >= Min ? client.DefaultSlotCapacity : InitialDefault;
     }
 
     public static int Effective(AvailableSlot slot, int defaultCapacity) => slot.Capacity ?? defaultCapacity;
 
     public static void Validate(int capacity, string field)
     {
-        if (capacity < 1 || capacity > Max)
-            throw new InvalidOperationException($"{field} deve ficar entre 1 e {Max} pessoas");
+        if (capacity < Min || capacity > Max)
+            throw new InvalidOperationException($"{field} deve ficar entre {Min} e {Max} pessoas");
     }
 }
 
@@ -45,7 +49,8 @@ public interface IAvailableSlotService
 public class AvailableSlotService : IAvailableSlotService
 {
     private readonly IAvailableSlotRepository _slotRepository;
-    private readonly ISettingRepository _settingRepository;
+    private readonly IClientRepository _clientRepository;
+    private readonly ITenantContext _tenant;
     private readonly ISchedulingRepository _schedulingRepository;
     private readonly ITimeBlockRepository _timeBlockRepository;
     private readonly IAuditLogRepository _auditLogRepository;
@@ -55,7 +60,8 @@ public class AvailableSlotService : IAvailableSlotService
 
     public AvailableSlotService(
         IAvailableSlotRepository slotRepository,
-        ISettingRepository settingRepository,
+        IClientRepository clientRepository,
+        ITenantContext tenant,
         ISchedulingRepository schedulingRepository,
         ITimeBlockRepository timeBlockRepository,
         IAuditLogRepository auditLogRepository,
@@ -64,7 +70,8 @@ public class AvailableSlotService : IAvailableSlotService
         Func<DateTime>? utcNow = null)
     {
         _slotRepository = slotRepository;
-        _settingRepository = settingRepository;
+        _clientRepository = clientRepository;
+        _tenant = tenant;
         _schedulingRepository = schedulingRepository;
         _timeBlockRepository = timeBlockRepository;
         _auditLogRepository = auditLogRepository;
@@ -75,7 +82,7 @@ public class AvailableSlotService : IAvailableSlotService
 
     public async Task<AvailableSlotGridDto> GetGridAsync()
     {
-        var defaultCapacity = await SlotCapacity.GetDefaultAsync(_settingRepository);
+        var defaultCapacity = await GetDefaultCapacityAsync();
         var slots = await _slotRepository.GetAllAsync();
         var today = WeekCalendar.Today(_utcNow());
         var bookings = await _schedulingRepository.GetActiveBetweenAsync(today);
@@ -103,7 +110,7 @@ public class AvailableSlotService : IAvailableSlotService
         };
 
         slot = await _slotRepository.CreateAsync(slot);
-        await AuditAsync(AuditOperations.Create, slot.Id, null, Snapshot(slot));
+        await AuditAsync(AuditOperations.Create, nameof(AvailableSlot), slot.Id, null, Snapshot(slot));
 
         return await ToDtoWithBookingsAsync(slot);
     }
@@ -123,7 +130,7 @@ public class AvailableSlotService : IAvailableSlotService
         slot.UpdatedAt = DateTime.UtcNow;
 
         slot = await _slotRepository.UpdateAsync(slot);
-        await AuditAsync(AuditOperations.Update, slot.Id, previous, Snapshot(slot));
+        await AuditAsync(AuditOperations.Update, nameof(AvailableSlot), slot.Id, previous, Snapshot(slot));
 
         return await ToDtoWithBookingsAsync(slot);
     }
@@ -135,22 +142,33 @@ public class AvailableSlotService : IAvailableSlotService
 
         // Os agendamentos já marcados neste horário continuam valendo; só os novos ficam bloqueados.
         await _slotRepository.DeleteAsync(slot);
-        await AuditAsync(AuditOperations.Delete, slot.Id, Snapshot(slot), null);
+        await AuditAsync(AuditOperations.Delete, nameof(AvailableSlot), slot.Id, Snapshot(slot), null);
         return true;
     }
 
     public async Task<int> SetDefaultCapacityAsync(int defaultCapacity)
     {
         SlotCapacity.Validate(defaultCapacity, "A lotação padrão");
-        var previous = await SlotCapacity.GetDefaultAsync(_settingRepository);
-        await _settingRepository.SetValueAsync(SettingKeys.DefaultSlotCapacity, defaultCapacity.ToString(CultureInfo.InvariantCulture));
+
+        // A lotação padrão é de cada Cliente; sem Cliente na requisição não há onde gravar.
+        var client = (_tenant.ClientId is Guid clientId ? await _clientRepository.GetByIdAsync(clientId) : null)
+            ?? throw new InvalidOperationException("Cliente não encontrado para este usuário");
+
+        var previous = client.DefaultSlotCapacity;
+        client.DefaultSlotCapacity = defaultCapacity;
+        client.UpdatedAt = DateTime.UtcNow;
+        await _clientRepository.UpdateAsync(client);
+
         await AuditAsync(
             AuditOperations.Update,
-            null,
+            nameof(Client),
+            client.Id,
             JsonSerializer.Serialize(new { DefaultCapacity = previous }),
             JsonSerializer.Serialize(new { DefaultCapacity = defaultCapacity }));
         return defaultCapacity;
     }
+
+    private Task<int> GetDefaultCapacityAsync() => SlotCapacity.GetDefaultAsync(_clientRepository, _tenant);
 
     public async Task<IReadOnlyList<DaySlotDto>> GetDayAsync(DateTime date, Guid? studentId)
     {
@@ -158,7 +176,7 @@ public class AvailableSlotService : IAvailableSlotService
         var slots = await _slotRepository.GetByDayAsync(day.DayOfWeek);
         if (slots.Count == 0) return Array.Empty<DaySlotDto>();
 
-        var defaultCapacity = await SlotCapacity.GetDefaultAsync(_settingRepository);
+        var defaultCapacity = await GetDefaultCapacityAsync();
         var bookings = await _schedulingRepository.GetActiveBetweenAsync(day, day);
         var blocks = (await _timeBlockRepository.GetByDayOfWeekAsync(day.DayOfWeek, true)).ToList();
         var now = WeekCalendar.Now(_utcNow());
@@ -219,7 +237,7 @@ public class AvailableSlotService : IAvailableSlotService
 
     private async Task<AvailableSlotDto> ToDtoWithBookingsAsync(AvailableSlot slot)
     {
-        var defaultCapacity = await SlotCapacity.GetDefaultAsync(_settingRepository);
+        var defaultCapacity = await GetDefaultCapacityAsync();
         var bookings = await _schedulingRepository.GetActiveBetweenAsync(WeekCalendar.Today(_utcNow()));
         return ToDto(slot, defaultCapacity, bookings);
     }
@@ -248,13 +266,13 @@ public class AvailableSlotService : IAvailableSlotService
         };
     }
 
-    private Task AuditAsync(string operation, Guid? entityId, string? previous, string? next) =>
+    private Task AuditAsync(string operation, string entityName, Guid? entityId, string? previous, string? next) =>
         _auditLogRepository.CreateAsync(new AuditLog
         {
             UserId = _currentUserId,
             Username = _currentUsername,
             Operation = operation,
-            EntityName = entityId.HasValue ? nameof(AvailableSlot) : nameof(SettingParameter),
+            EntityName = entityName,
             EntityId = entityId,
             PreviousValue = previous,
             NewValue = next

@@ -3,9 +3,10 @@ namespace VittaNexo.Domain.Entities;
 /// <summary>
 /// Bloqueio de horário.
 /// </summary>
-public class TimeBlock
+public class TimeBlock : ITenantOwned
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ClientId { get; set; }
     public DayOfWeek DayOfWeek { get; set; }
     public TimeSpan StartTime { get; set; }
     public TimeSpan EndTime { get; set; }

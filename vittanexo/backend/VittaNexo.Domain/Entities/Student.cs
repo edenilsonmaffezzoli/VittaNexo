@@ -3,9 +3,10 @@ namespace VittaNexo.Domain.Entities;
 /// <summary>
 /// Aluno do sistema.
 /// </summary>
-public class Student
+public class Student : ITenantOwned
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ClientId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string? Phone { get; set; }

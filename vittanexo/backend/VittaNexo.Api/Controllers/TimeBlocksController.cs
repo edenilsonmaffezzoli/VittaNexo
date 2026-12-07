@@ -8,7 +8,7 @@ namespace VittaNexo.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Client")]
 public class TimeBlocksController : ControllerBase
 {
     private readonly ITimeBlockRepository _timeBlockRepository;

@@ -68,4 +68,21 @@ public class StudentRepository : IStudentRepository
     {
         return await _context.Students.AnyAsync(s => s.Id == id);
     }
+
+    public async Task<IReadOnlyDictionary<Guid, int>> CountActiveByClientAsync()
+    {
+        return await _context.Students
+            .IgnoreQueryFilters()
+            .Where(s => s.IsActive)
+            .GroupBy(s => s.ClientId)
+            .Select(g => new { ClientId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ClientId, x => x.Count);
+    }
+
+    public async Task<int> CountActiveForClientAsync(Guid clientId)
+    {
+        return await _context.Students
+            .IgnoreQueryFilters()
+            .CountAsync(s => s.ClientId == clientId && s.IsActive);
+    }
 }
