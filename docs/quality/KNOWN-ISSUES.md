@@ -1,0 +1,98 @@
+# Problemas conhecidos
+
+Classificação: Crítico (impede compilar, executar ou compromete segurança), Alto, Médio, Baixo.
+"Verificado" indica que foi confirmado por execução. "Observado no código" indica leitura sem execução.
+
+## Crítico
+
+| ID | Problema | Local | Origem |
+|---|---|---|---|
+| C-01 | O backend não compila. `VittaNexo.Application` usa `IConfiguration` e JWT sem referenciar os pacotes. | `Application/VittaNexo.Application.csproj`, `Services/AuthService.cs` | Verificado |
+| C-02 | `CreateAsync` busca o aluno passando a data (`request.ScheduledDate`) no lugar de `request.StudentId`. Não compila e, se compilasse, nunca acharia o aluno. | `Application/Services/SchedulingService.cs`, linha 90 | Verificado (grep) |
+| C-03 | O mobile não passa no typecheck. `tokens.json` tem sintaxe TypeScript (`as const`) dentro de JSON. | `apps/mobile/src/theme/tokens.json` | Verificado |
+| C-04 | O web não compila (8 erros TypeScript). | `apps/web/src` | Verificado |
+| C-05 | O token JWT do web fica em `localStorage`, contra a regra "não armazenar tokens no Local Storage". | `apps/web/src/contexts/AuthContext.tsx` | Observado no código |
+| C-06 | O segredo JWT tem valor padrão no código e em `appsettings.json`. Credenciais não devem estar no código. | `Api/Program.cs`, `Api/appsettings.json`, `AuthService.cs` | Observado no código |
+
+## Alto
+
+| ID | Problema | Local | Origem |
+|---|---|---|---|
+| A-01 | Não existem migrations. O backend usa `EnsureCreatedAsync`, que não é versionável. O pedido era criar migrations. | `Api/Program.cs` | Verificado (nenhum arquivo de migration) |
+| A-02 | Os usuários demo são criados sem vínculo com um `Student`. `GET /api/students/me` e rotas do aluno falham para `usuarioteste`. | `Api/Program.cs` | Observado no código |
+| A-03 | Os agendamentos não usam transação. Recorrência cria ocorrência por ocorrência sem `BeginTransaction`. Conflito e limite semanal são verificados e depois gravados sem controle de concorrência. Dois pedidos simultâneos podem passar. | `SchedulingService.cs`, `SchedulingRepository.cs` | Observado no código |
+| A-04 | O limite semanal conta só `Scheduled` e depois subtrai os cancelados da mesma semana. Isso reduz o uso contado abaixo do real e deixa o aluno ultrapassar o limite. Transferência marca o status como `Transferred`, que sai da contagem. | `SchedulingRepository.GetWeeklyScheduledCountAsync`, `GetWeeklyCancelledCountAsync`, `SchedulingService.TransferAsync` | Observado no código |
+| A-05 | O bloqueio por pendência não cobre o cancelamento. `CreateAsync`, `CreateRecurringAsync` e `TransferAsync` chamam `CanStudentScheduleAsync`, mas `CancelAsync` não chama. Um aluno com "Acesso com pendência" consegue cancelar, contra a regra aprovada. | `SchedulingService.CancelAsync` | Observado no código |
+| A-06 | O fuso America/Sao_Paulo e a semana de segunda a domingo não estão tratados de forma centralizada. O cálculo usa `DateTime.UtcNow`. A mensalidade atrasada depende do status gravado (`Overdue`), e nada atualiza `Pending` para `Overdue`. | `MonthlyPaymentRepository`, `StudentService.MapToDto` | Observado no código |
+| A-07 | Faltam camadas pedidas: tratamento global de exceções, versionamento de API, health checks, validação de entrada e logging estruturado. | `Api` | Observado no código |
+| A-08 | Faltam `packages/` (api-client, contracts, shared-utils), `.gitignore`, `.env.example`, configuração do monorepo e README raiz. | `vittanexo/` | Verificado |
+| A-09 | Os tipos da API estão duplicados à mão no web e no mobile. Nenhum contrato é gerado do OpenAPI. | `apps/*/src/services/api.ts` | Observado no código |
+| A-10 | O web não tem configuração de lint (C-04 relacionado) nem testes. O mobile não tem testes. | `apps/web`, `apps/mobile` | Verificado |
+
+## Médio
+
+| ID | Problema | Origem |
+|---|---|---|
+| M-01 | Dependência com vulnerabilidade conhecida: `System.Security.Cryptography.Pkcs 9.0.0` (alta, GHSA-846f-f764-76mx; moderada, GHSA-2fmv-rv2c-59x7), trazida em `VittaNexo.Api`. | Verificado |
+| M-02 | A tela "Esqueci minha senha" no web e no mobile só exibe "em desenvolvimento". A spec `integrated-authentication` define recuperação assistida pelo Administrador, então a tela deve ser substituída por uma orientação ao usuário. | Observado no código |
+| M-03 | As telas de agendar, transferir e recorrência não existem no mobile. A rota `/(app)/schedule/new` usada em botões não existe. No web, só o aluno cancela, e o administrador não agenda, não transfere e não cria recorrência. | Observado no código |
+| M-04 | Os dados do dashboard administrativo calculam "total recebido" a partir de pagamentos pendentes (`GetPendingAsync`), então o valor tende a zero. | Observado no código |
+| M-05 | Textos e documentos usam "© 2024" com a data atual em 2026. | Observado no código |
+
+## Baixo
+
+| ID | Problema |
+|---|---|
+| B-01 | Imports e variáveis não usados no web e no mobile. |
+| B-02 | `alert()` e `confirm()` do navegador no web no lugar de componentes de modal e mensagem. |
+| B-03 | Os componentes `Layout` e telas usam texto fixo em português, sem camada de internacionalização. Aceitável para o MVP. |
+
+## Itens não auditados
+Acessibilidade em dispositivo, desempenho, compatibilidade Android e iOS, LGPD, cobertura de testes e comportamento com PostgreSQL real não foram avaliados nesta rodada.
+
+---
+
+## Atualização (rodada 2, 04/12/2026)
+
+| ID | Estado |
+|---|---|
+| C-01 | **Resolvido.** O backend compila. |
+| C-02 | **Resolvido.** A busca usa `request.StudentId`. |
+| C-03 | **Resolvido.** `tokens.json` é JSON válido e o mobile passa no typecheck. |
+| C-04 | **Resolvido.** O web compila. |
+| M-01 | **Resolvido.** `System.Security.Cryptography.Pkcs` fixado em 10.0.15, sem avisos de vulnerabilidade. |
+| A-10 | **Parcial.** O web tem configuração de lint. Web e mobile continuam sem testes. |
+| C-05, C-06, A-01 a A-09, M-02 a M-05, B-01 a B-03 | **Abertos.** C-05 e C-06 serão tratados na spec `integrated-authentication`. |
+
+### Novos achados
+| ID | Gravidade | Problema |
+|---|---|---|
+| N-01 | Alto | Faltam os arquivos de imagem do `app.json` (`icon.png`, `splash-icon.png`, `adaptive-icon.png`, `favicon.png`). Um build de EAS falha. |
+| N-02 | Alto | A rota `/(app)/schedule/new` não existe no mobile e quebra em execução (M-03 relacionado). |
+| N-03 | Médio | `npm audit` do mobile: 23 vulnerabilidades (1 crítica, 5 altas), não analisadas. |
+| N-04 | Médio | A connection string de desenvolvimento só funciona com o `user-secrets` da máquina atual. Outro desenvolvedor precisa criar o banco e o segredo. Falta documentar isso num README. |
+| N-05 | Baixo | 4 avisos de lint no web e 12 no mobile. |
+
+---
+
+## Achados funcionais do diagnóstico visual (04/12/2026)
+
+Encontrados durante a análise da modernização visual. Ficam fora do escopo dela e não foram corrigidos.
+
+| ID | Gravidade | Problema | Origem |
+|---|---|---|---|
+| F-01 | **Alto** | As aulas aparecem com **um dia a menos** no web e no mobile. A API devolve `"scheduledDate":"2026-12-07T00:00:00Z"`, e `new Date(...)` no fuso America/Sao_Paulo vira 06/12 às 21:00. A causa é o conversor UTC que adicionei ao `DbContext` para o PostgreSQL aceitar as datas: ele marca a data da aula, que é só um dia, como meia-noite UTC. | Verificado na API |
+| F-02 | Alto | O botão "Agendar" do mobile leva a `/(app)/schedule/new`, que não existe. | Observado no código (N-02) |
+| F-03 | Médio | Telas previstas no MVP que não existem: edição de aluno, agendamento, transferência e recorrência pela interface (aluno e administrador) e Configurações. A modernização não as cria. | Observado no código |
+| F-04 | Médio | Controles sem ação: "Alterar senha" no Perfil (web e mobile) e a chave "Notificações" no Perfil mobile. | Observado no código |
+| F-05 | Médio | As credenciais de demonstração aparecem na tela de login em qualquer ambiente, inclusive num build de produção. | Observado no código |
+| F-06 | Baixo | O "Total recebido" do painel admin soma pagamentos da lista de pendentes e tende a zero (M-04). | Observado no código |
+
+### Atualização (07/12/2026)
+
+| ID | Estado |
+|---|---|
+| F-01 | **Resolvido nas telas.** Web e mobile exibem a data da aula pelo dia de calendário (`AAAA-MM-DD`). O banco continua gravando o dia como meia-noite UTC. |
+| F-02 / F-03 (agendamento) | **Resolvido.** Aluno agenda aula avulsa pelo web ("Agendar aula" no Início e na Agenda) e pelo app (botão "Agendar"). Transferência, recorrência e agendamento pelo administrador continuam sem tela. |
+| A-04 | **Resolvido.** A contagem semanal descontava as canceladas duas vezes e permitia passar do limite (o aluno demo chegou a 3 aulas com limite 2). Agora conta só as aulas ativas, em semana de segunda a domingo no fuso America/Sao_Paulo. Teste de regressão em `SchedulingServiceTests`. |
+| N-06 | Baixo | No app rodando no navegador, a confirmação "Aula agendada" (`Alert.alert`) não aparece, porque o React Native Web não implementa alertas nativos. A aula aparece na lista. |

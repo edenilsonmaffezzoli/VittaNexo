@@ -1,0 +1,442 @@
+using VittaNexo.Application.DTOs;
+using VittaNexo.Application.Interfaces;
+using VittaNexo.Domain.Entities;
+
+namespace VittaNexo.Application.Services;
+
+public interface ISchedulingService
+{
+    Task<IEnumerable<SchedulingDto>> GetByStudentAsync(Guid studentId, DateTime? startDate = null, DateTime? endDate = null);
+    Task<IEnumerable<SchedulingDto>> GetAllAsync(DateTime? startDate = null, DateTime? endDate = null, Guid? studentId = null);
+    Task<SchedulingDto?> GetByIdAsync(Guid id);
+    Task<SchedulingDto> CreateAsync(CreateSchedulingRequest request);
+    Task<RecurringSchedulingResult> CreateRecurringAsync(RecurringSchedulingRequest request);
+    Task<SchedulingDto?> TransferAsync(TransferSchedulingRequest request);
+    Task<bool> CancelAsync(Guid schedulingId, string? reason = null);
+    Task<bool> CanStudentScheduleAsync(Guid studentId);
+    Task<bool> IsTimeBlockedAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime);
+}
+
+public class RecurringSchedulingResult
+{
+    public bool Success { get; set; }
+    public List<SchedulingDto> CreatedSchedulings { get; set; } = new();
+    public List<FailedOccurrenceDto> FailedOccurrences { get; set; } = new();
+    public string? Message { get; set; }
+}
+
+public class FailedOccurrenceDto
+{
+    public DateTime Date { get; set; }
+    public string Reason { get; set; } = string.Empty;
+}
+
+public class SchedulingService : ISchedulingService
+{
+    private readonly ISchedulingRepository _schedulingRepository;
+    private readonly ISchedulingSeriesRepository _seriesRepository;
+    private readonly IStudentRepository _studentRepository;
+    private readonly ITimeBlockRepository _timeBlockRepository;
+    private readonly IMonthlyPaymentRepository _paymentRepository;
+    private readonly IAuditLogRepository _auditLogRepository;
+    private readonly Guid _currentUserId;
+    private readonly string _currentUsername;
+    private readonly string _currentUserRole;
+
+    public SchedulingService(
+        ISchedulingRepository schedulingRepository,
+        ISchedulingSeriesRepository seriesRepository,
+        IStudentRepository studentRepository,
+        ITimeBlockRepository timeBlockRepository,
+        IMonthlyPaymentRepository paymentRepository,
+        IAuditLogRepository auditLogRepository,
+        Guid currentUserId,
+        string currentUsername,
+        string currentUserRole)
+    {
+        _schedulingRepository = schedulingRepository;
+        _seriesRepository = seriesRepository;
+        _studentRepository = studentRepository;
+        _timeBlockRepository = timeBlockRepository;
+        _paymentRepository = paymentRepository;
+        _auditLogRepository = auditLogRepository;
+        _currentUserId = currentUserId;
+        _currentUsername = currentUsername;
+        _currentUserRole = currentUserRole;
+    }
+
+    public async Task<IEnumerable<SchedulingDto>> GetByStudentAsync(Guid studentId, DateTime? startDate = null, DateTime? endDate = null)
+    {
+        var schedulings = await _schedulingRepository.GetByStudentIdAsync(studentId, startDate, endDate);
+        return await MapToDtoList(schedulings);
+    }
+
+    public async Task<IEnumerable<SchedulingDto>> GetAllAsync(DateTime? startDate = null, DateTime? endDate = null, Guid? studentId = null)
+    {
+        var schedulings = await _schedulingRepository.GetAllAsync(startDate, endDate, studentId);
+        return await MapToDtoList(schedulings);
+    }
+
+    public async Task<SchedulingDto?> GetByIdAsync(Guid id)
+    {
+        var scheduling = await _schedulingRepository.GetByIdAsync(id);
+        if (scheduling == null) return null;
+        return await MapToDto(scheduling);
+    }
+
+    public async Task<SchedulingDto> CreateAsync(CreateSchedulingRequest request)
+    {
+        // Verificar se o aluno existe e está ativo
+        var student = await _studentRepository.GetByIdAsync(request.StudentId);
+        if (student == null)
+            throw new InvalidOperationException("Aluno não encontrado");
+
+        // Verificar se o aluno tem acesso (não está com pendência)
+        if (!await CanStudentScheduleAsync(request.StudentId))
+            throw new InvalidOperationException("Aluno está com acesso bloqueado devido a pendências");
+
+        // Se não for admin, verificar frequência semanal
+        if (_currentUserRole != "Admin")
+        {
+            var weekStart = GetWeekStart(request.ScheduledDate);
+            var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(request.StudentId, weekStart);
+            var usedCount = scheduledCount; // canceladas já ficam fora da contagem
+
+            if (usedCount >= student.WeeklyFrequency)
+                throw new InvalidOperationException($"Limite de aulas semanais ({student.WeeklyFrequency}) atingido");
+        }
+
+        // Verificar conflito de horário
+        var endTime = request.StartTime.Add(TimeSpan.FromMinutes(request.DurationInMinutes));
+        if (await _schedulingRepository.HasConflictAsync(request.ScheduledDate, request.StartTime, endTime))
+            throw new InvalidOperationException("Horário já está ocupado");
+
+        // Verificar horário bloqueado
+        if (await _timeBlockRepository.IsTimeBlockedAsync(request.ScheduledDate.DayOfWeek, request.StartTime, endTime))
+            throw new InvalidOperationException("Horário está bloqueado");
+
+        // Criar agendamento
+        var scheduling = new Scheduling
+        {
+            StudentId = request.StudentId,
+            ScheduledDate = request.ScheduledDate.Date,
+            StartTime = request.StartTime,
+            EndTime = endTime,
+            Status = SchedulingStatus.Scheduled,
+            Type = SchedulingType.Single
+        };
+
+        scheduling = await _schedulingRepository.CreateAsync(scheduling);
+
+        // Log de auditoria
+        await _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.Create,
+            EntityName = nameof(Scheduling),
+            EntityId = scheduling.Id,
+            NewValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                scheduling.StudentId,
+                scheduling.ScheduledDate,
+                StartTime = scheduling.StartTime.ToString(),
+                EndTime = scheduling.EndTime.ToString()
+            })
+        });
+
+        return await MapToDto(scheduling);
+    }
+
+    public async Task<RecurringSchedulingResult> CreateRecurringAsync(RecurringSchedulingRequest request)
+    {
+        var result = new RecurringSchedulingResult();
+
+        // Verificar se o aluno existe
+        var student = await _studentRepository.GetByIdAsync(request.StudentId);
+        if (student == null)
+            throw new InvalidOperationException("Aluno não encontrado");
+
+        // Verificar se o aluno tem acesso
+        if (!await CanStudentScheduleAsync(request.StudentId))
+            throw new InvalidOperationException("Aluno está com acesso bloqueado devido a pendências");
+
+        // Criar série
+        var series = new SchedulingSeries
+        {
+            StudentId = request.StudentId,
+            DayOfWeek = request.DayOfWeek,
+            StartTime = request.StartTime,
+            EndTime = request.StartTime.Add(TimeSpan.FromMinutes(request.DurationInMinutes)),
+            DurationInMinutes = request.DurationInMinutes,
+            StartDate = request.StartDate,
+            EndDate = request.StartDate.AddDays((request.NumberOfWeeks - 1) * 7)
+        };
+
+        series = await _seriesRepository.CreateAsync(series);
+
+        var endTime = request.StartTime.Add(TimeSpan.FromMinutes(request.DurationInMinutes));
+        var successCount = 0;
+        var failCount = 0;
+
+        // Gerar cada ocorrência
+        for (int week = 0; week < request.NumberOfWeeks; week++)
+        {
+            var currentDate = request.StartDate.AddDays(week * 7);
+            
+            // Ajustar para o dia da semana correto
+            var daysToAdd = ((int)request.DayOfWeek - (int)currentDate.DayOfWeek + 7) % 7;
+            currentDate = currentDate.AddDays(daysToAdd);
+
+            // Se não for admin, verificar frequência semanal
+            bool canSchedule = true;
+            if (_currentUserRole != "Admin")
+            {
+                var weekStart = GetWeekStart(currentDate);
+                var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(request.StudentId, weekStart);
+                var usedCount = scheduledCount; // canceladas já ficam fora da contagem
+
+                if (usedCount >= student.WeeklyFrequency)
+                {
+                    canSchedule = false;
+                }
+            }
+
+            if (canSchedule)
+            {
+                // Verificar conflito
+                if (await _schedulingRepository.HasConflictAsync(currentDate, request.StartTime, endTime))
+                {
+                    result.FailedOccurrences.Add(new FailedOccurrenceDto
+                    {
+                        Date = currentDate,
+                        Reason = "Horário já está ocupado"
+                    });
+                    failCount++;
+                    continue;
+                }
+
+                // Verificar horário bloqueado
+                if (await _timeBlockRepository.IsTimeBlockedAsync(currentDate.DayOfWeek, request.StartTime, endTime))
+                {
+                    result.FailedOccurrences.Add(new FailedOccurrenceDto
+                    {
+                        Date = currentDate,
+                        Reason = "Horário está bloqueado"
+                    });
+                    failCount++;
+                    continue;
+                }
+
+                // Criar ocorrência
+                var scheduling = new Scheduling
+                {
+                    StudentId = request.StudentId,
+                    ScheduledDate = currentDate.Date,
+                    StartTime = request.StartTime,
+                    EndTime = endTime,
+                    Status = SchedulingStatus.Scheduled,
+                    Type = SchedulingType.Recurring,
+                    SeriesId = series.Id,
+                    OccurrenceNumber = week + 1
+                };
+
+                scheduling = await _schedulingRepository.CreateAsync(scheduling);
+                result.CreatedSchedulings.Add(await MapToDto(scheduling));
+                successCount++;
+            }
+            else
+            {
+                result.FailedOccurrences.Add(new FailedOccurrenceDto
+                {
+                    Date = currentDate,
+                    Reason = $"Limite de aulas semanais ({student.WeeklyFrequency}) atingido"
+                });
+                failCount++;
+            }
+        }
+
+        // Log de auditoria
+        await _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.Create,
+            EntityName = nameof(SchedulingSeries),
+            EntityId = series.Id,
+            NewValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                series.StudentId,
+                series.DayOfWeek,
+                series.StartDate,
+                series.EndDate,
+                SuccessCount = successCount,
+                FailedCount = failCount
+            })
+        });
+
+        result.Success = successCount > 0;
+        result.Message = $"Criadas {successCount} aulas, {failCount} falhas";
+
+        return result;
+    }
+
+    public async Task<SchedulingDto?> TransferAsync(TransferSchedulingRequest request)
+    {
+        var scheduling = await _schedulingRepository.GetByIdAsync(request.SchedulingId);
+        if (scheduling == null)
+            return null;
+
+        // Verificar se o aluno tem acesso
+        if (!await CanStudentScheduleAsync(scheduling.StudentId))
+            throw new InvalidOperationException("Aluno está com acesso bloqueado devido a pendências");
+
+        var previousValue = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            scheduling.ScheduledDate,
+            StartTime = scheduling.StartTime.ToString(),
+            EndTime = scheduling.EndTime.ToString()
+        });
+
+        var newEndTime = request.NewStartTime.Add(scheduling.EndTime - scheduling.StartTime);
+
+        // Verificar conflito
+        if (await _schedulingRepository.HasConflictAsync(request.NewDate, request.NewStartTime, newEndTime, request.SchedulingId))
+            throw new InvalidOperationException("Novo horário já está ocupado");
+
+        // Verificar horário bloqueado
+        if (await _timeBlockRepository.IsTimeBlockedAsync(request.NewDate.DayOfWeek, request.NewStartTime, newEndTime))
+            throw new InvalidOperationException("Novo horário está bloqueado");
+
+        // Verificar frequência (se não for admin e se for transferência para outra semana)
+        var currentWeekStart = GetWeekStart(scheduling.ScheduledDate);
+        var newWeekStart = GetWeekStart(request.NewDate);
+
+        if (_currentUserRole != "Admin" && currentWeekStart != newWeekStart)
+        {
+            var student = await _studentRepository.GetByIdAsync(scheduling.StudentId);
+            if (student != null)
+            {
+                var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(scheduling.StudentId, newWeekStart);
+                var usedCount = scheduledCount; // canceladas já ficam fora da contagem
+
+                if (usedCount >= student.WeeklyFrequency)
+                    throw new InvalidOperationException($"Limite de aulas semanais ({student.WeeklyFrequency}) atingido na nova semana");
+            }
+        }
+
+        // Atualizar agendamento
+        scheduling.ScheduledDate = request.NewDate.Date;
+        scheduling.StartTime = request.NewStartTime;
+        scheduling.EndTime = newEndTime;
+        scheduling.Status = SchedulingStatus.Transferred;
+        scheduling.UpdatedAt = DateTime.UtcNow;
+
+        scheduling = await _schedulingRepository.UpdateAsync(scheduling);
+
+        // Log de auditoria
+        await _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.Transfer,
+            EntityName = nameof(Scheduling),
+            EntityId = scheduling.Id,
+            PreviousValue = previousValue,
+            NewValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                scheduling.ScheduledDate,
+                StartTime = scheduling.StartTime.ToString(),
+                EndTime = scheduling.EndTime.ToString()
+            })
+        });
+
+        return await MapToDto(scheduling);
+    }
+
+    public async Task<bool> CancelAsync(Guid schedulingId, string? reason = null)
+    {
+        var scheduling = await _schedulingRepository.GetByIdAsync(schedulingId);
+        if (scheduling == null)
+            return false;
+
+        var previousValue = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            scheduling.Status,
+            scheduling.ScheduledDate,
+            StartTime = scheduling.StartTime.ToString()
+        });
+
+        scheduling.Status = SchedulingStatus.Cancelled;
+        scheduling.CancelledAt = DateTime.UtcNow;
+        scheduling.CancellationReason = reason;
+        scheduling.UpdatedAt = DateTime.UtcNow;
+
+        await _schedulingRepository.UpdateAsync(scheduling);
+
+        // Log de auditoria
+        await _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.Cancel,
+            EntityName = nameof(Scheduling),
+            EntityId = scheduling.Id,
+            PreviousValue = previousValue,
+            NewValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                scheduling.Status,
+                scheduling.CancellationReason
+            })
+        });
+
+        return true;
+    }
+
+    public async Task<bool> CanStudentScheduleAsync(Guid studentId)
+    {
+        // Admin pode sempre agendar
+        if (_currentUserRole == "Admin")
+            return true;
+
+        // Verificar se o aluno está com pendência
+        var hasOverdue = await _paymentRepository.HasOverduePaymentsAsync(studentId);
+        return !hasOverdue;
+    }
+
+    public async Task<bool> IsTimeBlockedAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime)
+    {
+        return await _timeBlockRepository.IsTimeBlockedAsync(dayOfWeek, startTime, endTime);
+    }
+
+    private static DateTime GetWeekStart(DateTime date) => WeekCalendar.StartOfWeek(date);
+
+    private async Task<List<SchedulingDto>> MapToDtoList(IEnumerable<Scheduling> schedulings)
+    {
+        var result = new List<SchedulingDto>();
+        foreach (var s in schedulings)
+        {
+            result.Add(await MapToDto(s));
+        }
+        return result;
+    }
+
+    private async Task<SchedulingDto> MapToDto(Scheduling scheduling)
+    {
+        var student = await _studentRepository.GetByIdAsync(scheduling.StudentId);
+        return new SchedulingDto
+        {
+            Id = scheduling.Id,
+            StudentId = scheduling.StudentId,
+            StudentName = student?.Name ?? "Unknown",
+            ScheduledDate = scheduling.ScheduledDate,
+            StartTime = scheduling.StartTime,
+            EndTime = scheduling.EndTime,
+            Status = scheduling.Status.ToString(),
+            Type = scheduling.Type.ToString(),
+            SeriesId = scheduling.SeriesId,
+            OccurrenceNumber = scheduling.OccurrenceNumber,
+            CreatedAt = scheduling.CreatedAt
+        };
+    }
+}

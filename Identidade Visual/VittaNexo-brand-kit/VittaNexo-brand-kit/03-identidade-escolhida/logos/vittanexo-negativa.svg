@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="120" viewBox="0 0 520 120">
+<g transform="translate(10 18) scale(1.0)"><g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M16 42 C16 21, 31 10, 49 10 C67 10, 82 21, 82 42" stroke="#FFFFFF" stroke-width="10"/>
+  <path d="M16 42 C16 63, 31 74, 49 74 C67 74, 82 63, 82 42" stroke="#BFE8D8" stroke-width="10"/>
+  <circle cx="49" cy="42" r="7" fill="#FFFFFF" stroke="none"/>
+</g></g>
+<text x="120" y="73" font-family="Manrope, Inter, Arial, sans-serif" font-size="50" font-weight="700" letter-spacing="-2" fill="#FFFFFF">Vitta<tspan fill="#FFFFFF">Nexo</tspan></text></svg>

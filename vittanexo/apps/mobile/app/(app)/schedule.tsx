@@ -1,0 +1,376 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FAB, Modal, Portal } from 'react-native-paper';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { CalendarDays, ChevronRight, History, Plus, Repeat } from 'lucide-react-native';
+import { useAuth } from '../../src/contexts/AuthContext';
+import { api, Scheduling, getErrorMessage } from '../../src/services/api';
+import { AppButton, AppCard, Badge, EmptyState, ErrorMessage, Loading, ScheduleClassSheet } from '../../src/components';
+import { alpha, colors, fonts, radius, shadow, spacing, text } from '../../src/theme';
+import { dateParts, formatDateLong, formatTime, schedulingStatus, toIsoDate } from '../../src/lib/format';
+
+type TabType = 'upcoming' | 'past';
+
+export default function ScheduleScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin';
+
+  const [activeTab, setActiveTab] = useState<TabType>('upcoming');
+  const [schedulings, setSchedulings] = useState<Scheduling[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [selectedScheduling, setSelectedScheduling] = useState<Scheduling | null>(null);
+  const [showModal, setShowModal] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const { agendar } = useLocalSearchParams<{ agendar?: string }>();
+  const [showSchedule, setShowSchedule] = useState(agendar === '1');
+
+  useEffect(() => {
+    if (agendar === '1') setShowSchedule(true);
+  }, [agendar]);
+
+  const closeSchedule = () => {
+    setShowSchedule(false);
+    if (agendar) router.setParams({ agendar: undefined });
+  };
+
+  const handleScheduled = () => {
+    closeSchedule();
+    setActiveTab('upcoming');
+    fetchSchedulings();
+    Alert.alert('Aula agendada', 'Sua aula foi agendada.');
+  };
+
+  const fetchSchedulings = useCallback(async () => {
+    try {
+      setError('');
+      const today = toIsoDate();
+
+      const endpoint = isAdmin ? '/api/schedulings' : '/api/schedulings/my';
+
+      const params = activeTab === 'upcoming' ? { startDate: today } : {};
+
+      const response = await api.get(endpoint, { params });
+      setSchedulings(response.data);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Erro ao carregar agendamentos'));
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [activeTab, isAdmin]);
+
+  useEffect(() => {
+    fetchSchedulings();
+  }, [fetchSchedulings]);
+
+  const onRefresh = () => {
+    setIsRefreshing(true);
+    fetchSchedulings();
+  };
+
+  const handleCancel = async () => {
+    if (!selectedScheduling) return;
+
+    setIsProcessing(true);
+    try {
+      await api.post('/api/schedulings/cancel', {
+        schedulingId: selectedScheduling.id,
+        reason: 'Cancelado pelo usuário',
+      });
+      setShowModal(false);
+      setSelectedScheduling(null);
+      fetchSchedulings();
+    } catch (err) {
+      Alert.alert('Não foi possível cancelar', getErrorMessage(err, 'Erro ao cancelar'));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  if (isLoading) {
+    return <Loading message="Carregando agenda..." style={styles.fill} />;
+  }
+
+  if (error) {
+    return <ErrorMessage message={error} onRetry={fetchSchedulings} />;
+  }
+
+  const filteredSchedulings =
+    activeTab === 'upcoming' ? schedulings.filter((s) => s.status === 'Scheduled') : schedulings.filter((s) => s.status !== 'Scheduled');
+
+  return (
+    <View style={styles.container}>
+      {/* Controle segmentado */}
+      <View style={styles.segmentWrap}>
+        <View style={styles.segment} accessibilityRole="tablist">
+          {(
+            [
+              ['upcoming', 'Próximas'],
+              ['past', 'Histórico'],
+            ] as const
+          ).map(([value, label]) => {
+            const active = activeTab === value;
+            return (
+              <Pressable
+                key={value}
+                onPress={() => setActiveTab(value)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[styles.segmentItem, active && styles.segmentItemActive]}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={styles.contentContainer}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.brand.teal} colors={[colors.brand.teal]} />}
+      >
+        {filteredSchedulings.length === 0 ? (
+          <AppCard>
+            <EmptyState
+              icon={activeTab === 'upcoming' ? CalendarDays : History}
+              title="Nenhum agendamento"
+              message={activeTab === 'upcoming' ? 'Você não tem aulas agendadas' : 'Nenhum histórico de aulas'}
+              actionLabel={activeTab === 'upcoming' ? 'Agendar aula' : undefined}
+              onAction={activeTab === 'upcoming' ? () => setShowSchedule(true) : undefined}
+            />
+          </AppCard>
+        ) : (
+          filteredSchedulings.map((scheduling) => {
+            const parts = dateParts(scheduling.scheduledDate);
+            const status = schedulingStatus(scheduling.status);
+            const cancelled = scheduling.status === 'Cancelled';
+            return (
+              <Pressable
+                key={scheduling.id}
+                onPress={() => {
+                  setSelectedScheduling(scheduling);
+                  setShowModal(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${formatDateLong(scheduling.scheduledDate)}, ${formatTime(scheduling.startTime)}, ${status.label}`}
+                style={({ pressed }) => [pressed && styles.pressed]}
+              >
+                <AppCard style={styles.row}>
+                  <View style={[styles.dateBlock, cancelled && styles.dateBlockMuted]}>
+                    <Text style={styles.dateWeekday}>{parts.weekday}</Text>
+                    <Text style={styles.dateDay}>{parts.day}</Text>
+                  </View>
+                  <View style={styles.rowBody}>
+                    <Text style={[text.bodyStrong, cancelled && styles.muted]} numberOfLines={1}>
+                      {isAdmin && scheduling.studentName ? scheduling.studentName : formatDateLong(scheduling.scheduledDate)}
+                    </Text>
+                    <View style={styles.rowMeta}>
+                      <Text style={text.bodySm}>
+                        {formatTime(scheduling.startTime)} – {formatTime(scheduling.endTime)}
+                      </Text>
+                      {scheduling.type === 'Recurring' && <Repeat size={13} color={colors.text.link} strokeWidth={1.75} />}
+                    </View>
+                    <Badge label={status.label} tone={status.tone} style={styles.rowBadge} />
+                  </View>
+                  <ChevronRight size={18} color={colors.text.secondary} strokeWidth={1.75} />
+                </AppCard>
+              </Pressable>
+            );
+          })
+        )}
+      </ScrollView>
+
+      {/* Ação principal */}
+      <FAB
+        icon={({ size }) => <Plus size={size} color={colors.brand.ink} strokeWidth={2} />}
+        style={styles.fab}
+        color={colors.brand.ink}
+        onPress={() => setShowSchedule(true)}
+        label="Agendar"
+        accessibilityLabel="Agendar aula"
+      />
+
+      <ScheduleClassSheet visible={showSchedule} studentId={user?.studentId} onDismiss={closeSchedule} onScheduled={handleScheduled} />
+
+      {/* Detalhes da aula */}
+      <Portal>
+        <Modal visible={showModal} onDismiss={() => setShowModal(false)} contentContainerStyle={styles.modal}>
+          {selectedScheduling && (
+            <View>
+              <View style={styles.handle} />
+              <Text style={text.heading}>Detalhes da aula</Text>
+
+              <View style={styles.detailList}>
+                {[
+                  ['Data', formatDateLong(selectedScheduling.scheduledDate)],
+                  ['Horário', `${formatTime(selectedScheduling.startTime)} – ${formatTime(selectedScheduling.endTime)}`],
+                  ...(isAdmin && selectedScheduling.studentName ? [['Aluno', selectedScheduling.studentName]] : []),
+                ].map(([label, value]) => (
+                  <View key={label} style={styles.detailRow}>
+                    <Text style={text.bodySm}>{label}</Text>
+                    <Text style={[text.label, styles.detailValue]}>{value}</Text>
+                  </View>
+                ))}
+                <View style={[styles.detailRow, styles.detailRowLast]}>
+                  <Text style={text.bodySm}>Status</Text>
+                  <Badge label={schedulingStatus(selectedScheduling.status).label} tone={schedulingStatus(selectedScheduling.status).tone} />
+                </View>
+              </View>
+
+              {selectedScheduling.status === 'Scheduled' && (
+                <AppButton title="Cancelar aula" variant="danger" onPress={handleCancel} loading={isProcessing} fullWidth style={styles.modalAction} />
+              )}
+
+              <AppButton title="Fechar" variant="tertiary" onPress={() => setShowModal(false)} fullWidth />
+            </View>
+          )}
+        </Modal>
+      </Portal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.surface.default,
+  },
+  fill: {
+    flex: 1,
+  },
+  segmentWrap: {
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[3],
+  },
+  segment: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface.raised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border.subtle,
+    ...shadow.sm,
+  },
+  segmentItem: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  segmentItemActive: {
+    backgroundColor: colors.brand.ink,
+  },
+  segmentText: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.text.secondary,
+  },
+  segmentTextActive: {
+    color: colors.text.inverse,
+  },
+  contentContainer: {
+    padding: spacing[4],
+    paddingBottom: 112,
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[4],
+    marginBottom: spacing[3],
+  },
+  dateBlock: {
+    width: 56,
+    height: 60,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: alpha(colors.brand.mint, 0.35),
+    borderWidth: 1,
+    borderColor: colors.brand.mint,
+  },
+  dateBlockMuted: {
+    backgroundColor: colors.surface.default,
+    borderColor: colors.border.subtle,
+  },
+  dateWeekday: {
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    color: colors.text.secondary,
+  },
+  dateDay: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    lineHeight: 26,
+    color: colors.text.primary,
+  },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    marginTop: 2,
+  },
+  rowBadge: {
+    marginTop: spacing[2],
+  },
+  muted: {
+    color: colors.text.secondary,
+    textDecorationLine: 'line-through',
+  },
+  fab: {
+    position: 'absolute',
+    right: spacing[4],
+    bottom: spacing[4],
+    backgroundColor: colors.brand.coral,
+    borderRadius: radius.lg,
+  },
+  modal: {
+    backgroundColor: colors.surface.raised,
+    padding: spacing[6],
+    margin: spacing[4],
+    borderRadius: radius.lg,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border.subtle,
+    marginBottom: spacing[4],
+  },
+  detailList: {
+    marginTop: spacing[4],
+    marginBottom: spacing[5],
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing[4],
+    paddingVertical: spacing[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border.subtle,
+  },
+  detailRowLast: {
+    borderBottomWidth: 0,
+  },
+  detailValue: {
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  modalAction: {
+    marginBottom: spacing[2],
+  },
+});

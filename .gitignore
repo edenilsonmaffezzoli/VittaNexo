@@ -1,0 +1,52 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Builds e artefatos
+dist/
+build/
+web-build/
+bin/
+obj/
+*.tsbuildinfo
+coverage/
+TestResults/
+
+# .NET
+*.user
+*.suo
+.vs/
+*.DotSettings.user
+
+# Expo / React Native
+.expo/
+.expo-shared/
+expo-env.d.ts
+android/
+ios/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.keystore
+!debug.keystore
+
+# Variáveis de ambiente e segredos (os segredos de desenvolvimento ficam no dotnet user-secrets)
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+secrets.json
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
