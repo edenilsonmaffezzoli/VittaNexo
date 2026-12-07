@@ -49,6 +49,15 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "56a7839b-52e7-46cc-bc23-7f4fac2cb13a"
+      }
+    },
+    "owner": "edenilson.maffezzoli"
   }
 }
