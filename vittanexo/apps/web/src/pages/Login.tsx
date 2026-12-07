@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { Lock, UserRound } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';

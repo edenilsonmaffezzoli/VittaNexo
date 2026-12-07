@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ArrowRight, CalendarDays, CalendarPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, Student, Scheduling, getErrorMessage } from '../services/api';
@@ -21,8 +21,6 @@ export default function Dashboard() {
 
   const fetchData = useCallback(async () => {
     try {
-      setError('');
-
       const studentResponse = await api.get('/api/students/me');
       setStudent(studentResponse.data);
 
@@ -32,6 +30,7 @@ export default function Dashboard() {
       });
 
       setUpcoming(scheduleResponse.data.filter((s: Scheduling) => s.status === 'Scheduled'));
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
     } finally {
@@ -40,11 +39,17 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchData();
   }, [fetchData]);
 
+  const retry = () => {
+    setError('');
+    fetchData();
+  };
+
   if (isLoading) return <PageSkeleton stats={0} rows={3} label="Carregando início" />;
-  if (error) return <ErrorMessage message={error} onRetry={fetchData} />;
+  if (error) return <ErrorMessage message={error} onRetry={retry} />;
 
   const isOverdue = student?.paymentStatus === 'Acesso com pendência';
   const used = student?.usedClassesThisWeek || 0;

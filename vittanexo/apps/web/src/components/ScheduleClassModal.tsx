@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CalendarDays, Clock } from 'lucide-react';
 import { api, getErrorMessage } from '../services/api';
 import { Alert } from './Alert';
@@ -27,13 +27,17 @@ export function ScheduleClassModal({ open, studentId, onClose, onScheduled }: Sc
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      setDate(toIsoDate());
-      setTime('');
-      setError('');
-    }
-  }, [open]);
+  // O formulário volta ao estado inicial ao fechar, para abrir sempre limpo.
+  const reset = () => {
+    setDate(toIsoDate());
+    setTime('');
+    setError('');
+  };
+
+  const close = () => {
+    reset();
+    onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +58,7 @@ export function ScheduleClassModal({ open, studentId, onClose, onScheduled }: Sc
         startTime: `${time}:00`,
         durationInMinutes: DURATION_MINUTES,
       });
+      reset();
       onScheduled();
     } catch (err) {
       setError(getErrorMessage(err, 'Não foi possível agendar a aula.'));
@@ -65,13 +70,13 @@ export function ScheduleClassModal({ open, studentId, onClose, onScheduled }: Sc
   return (
     <Modal
       open={open}
-      onClose={isSaving ? () => undefined : onClose}
+      onClose={isSaving ? () => undefined : close}
       title="Agendar aula"
       description={`Escolha o dia e o horário de início. A aula dura ${DURATION_MINUTES} minutos.`}
       size="sm"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={isSaving}>
+          <Button variant="secondary" onClick={close} disabled={isSaving}>
             Cancelar
           </Button>
           <Button type="submit" form="agendar-aula" loading={isSaving}>

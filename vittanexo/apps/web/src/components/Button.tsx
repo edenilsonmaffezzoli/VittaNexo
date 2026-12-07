@@ -3,7 +3,7 @@ import clsx from 'clsx';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'danger';
 // Aliases mantidos para compatibilidade com usos anteriores.
-type LegacyVariant = 'outline' | 'text';
+type LegacyVariant = 'outline-solid' | 'text';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant | LegacyVariant;
@@ -15,7 +15,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const variantClasses: Record<Variant, string> = {
   // Coral com rótulo marinho: 4,9:1 (WCAG AA). Branco sobre coral ficaria em 3,0:1.
   primary: 'bg-brand-coral text-brand-ink shadow-sm hover:bg-brand-coral/90 hover:shadow-md active:bg-brand-coral',
-  secondary: 'bg-white text-brand-ink border border-brand-ink/25 hover:border-brand-ink/60 hover:bg-brand-ink/[0.03]',
+  secondary: 'bg-white text-brand-ink border border-brand-ink/25 hover:border-brand-ink/60 hover:bg-brand-ink/3',
   tertiary: 'text-text-link hover:bg-brand-mint/40',
   danger: 'bg-white text-state-error border border-state-error/40 hover:border-state-error hover:bg-state-error/5',
 };
@@ -26,7 +26,7 @@ const sizeClasses = {
   lg: 'h-12 px-6 text-body gap-2',
 };
 
-const resolve = (v: Variant | LegacyVariant): Variant => (v === 'outline' ? 'secondary' : v === 'text' ? 'tertiary' : v);
+const resolve = (v: Variant | LegacyVariant): Variant => (v === 'outline-solid' ? 'secondary' : v === 'text' ? 'tertiary' : v);
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', fullWidth = false, loading = false, disabled, children, type = 'button', ...props }, ref) => (

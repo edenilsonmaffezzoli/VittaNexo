@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import clsx from 'clsx';
 import { BarChart3, CalendarDays, Home, LogOut, Menu, UserRound, Users, Wallet, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -97,9 +97,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
     navigate('/login');
   };
 
-  // Fecha o menu móvel ao trocar de página.
-  useEffect(() => setSidebarOpen(false), [location.pathname]);
-
   return (
     <div className="min-h-screen bg-surface-default">
       {/* Menu móvel */}
@@ -146,7 +143,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       <div className="lg:pl-64">
         {/* Barra superior (telas menores) */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border-subtle/70 bg-white/90 px-4 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border-subtle/70 bg-white/90 px-4 backdrop-blur-sm lg:hidden">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}

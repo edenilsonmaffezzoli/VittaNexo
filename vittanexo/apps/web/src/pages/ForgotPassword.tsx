@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ArrowLeft, Mail } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
 import { Alert, Button, Input } from '../components';

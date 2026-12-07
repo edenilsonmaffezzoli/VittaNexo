@@ -12,9 +12,9 @@ export default function Payments() {
 
   const fetchPayments = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/payments/my');
       setPayments(response.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar pagamentos'));
     } finally {
@@ -23,11 +23,17 @@ export default function Payments() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchPayments();
   }, [fetchPayments]);
 
+  const retry = () => {
+    setError('');
+    fetchPayments();
+  };
+
   if (isLoading) return <PageSkeleton stats={2} rows={3} label="Carregando mensalidades" />;
-  if (error) return <ErrorMessage message={error} onRetry={fetchPayments} />;
+  if (error) return <ErrorMessage message={error} onRetry={retry} />;
 
   const totalPending = payments.filter((p) => p.status === 'Pending' || p.status === 'Overdue').reduce((sum, p) => sum + p.amount, 0);
   const totalPaid = payments.filter((p) => p.status === 'Paid').reduce((sum, p) => sum + (p.paidAmount || 0), 0);

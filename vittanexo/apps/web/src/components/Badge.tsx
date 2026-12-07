@@ -18,7 +18,7 @@ const tones: Record<BadgeTone, { bg: string; dot: string }> = {
   warning: { bg: 'bg-state-warning/15', dot: 'bg-state-warning' },
   error: { bg: 'bg-state-error/10', dot: 'bg-state-error' },
   info: { bg: 'bg-state-info/10', dot: 'bg-state-info' },
-  neutral: { bg: 'bg-brand-ink/[0.06]', dot: 'bg-text-secondary' },
+  neutral: { bg: 'bg-brand-ink/6', dot: 'bg-text-secondary' },
   brand: { bg: 'bg-brand-mint/60', dot: 'bg-brand-teal' },
 };
 

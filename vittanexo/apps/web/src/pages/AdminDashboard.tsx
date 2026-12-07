@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { AlertTriangle, ArrowRight, CalendarDays, CircleCheck, Clock, Receipt, UserCheck, Users, Wallet } from 'lucide-react';
 import { api, FinancialSummary, getErrorMessage } from '../services/api';
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorMessage, PageHeader, PageSkeleton, StatCard } from '../components';
@@ -14,9 +14,9 @@ export default function AdminDashboard() {
 
   const fetchSummary = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/payments/summary');
       setSummary(response.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
     } finally {
@@ -25,11 +25,17 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchSummary();
   }, [fetchSummary]);
 
+  const retry = () => {
+    setError('');
+    fetchSummary();
+  };
+
   if (isLoading) return <PageSkeleton stats={4} rows={3} label="Carregando painel" />;
-  if (error) return <ErrorMessage message={error} onRetry={fetchSummary} />;
+  if (error) return <ErrorMessage message={error} onRetry={retry} />;
 
   const pending = summary?.studentsWithPendingPayments ?? [];
 

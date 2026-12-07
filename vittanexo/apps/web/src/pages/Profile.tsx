@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ChevronRight, KeyRound, LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, Student, getErrorMessage } from '../services/api';
@@ -17,9 +17,9 @@ export default function Profile() {
 
   const fetchStudent = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/students/me');
       setStudent(response.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar perfil'));
     } finally {
@@ -28,8 +28,14 @@ export default function Profile() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchStudent();
   }, [fetchStudent]);
+
+  const retry = () => {
+    setError('');
+    fetchStudent();
+  };
 
   const handleLogout = () => {
     logout();
@@ -37,7 +43,7 @@ export default function Profile() {
   };
 
   if (isLoading) return <PageSkeleton stats={0} rows={3} label="Carregando perfil" />;
-  if (error) return <ErrorMessage message={error} onRetry={fetchStudent} />;
+  if (error) return <ErrorMessage message={error} onRetry={retry} />;
 
   const displayName = student?.name || user?.username;
   const info = student

@@ -31,9 +31,9 @@ export default function AdminStudents() {
 
   const fetchStudents = useCallback(async () => {
     try {
-      setError('');
       const response = await api.get('/api/students');
       setStudents(response.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar alunos'));
     } finally {
@@ -42,8 +42,14 @@ export default function AdminStudents() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchStudents();
   }, [fetchStudents]);
+
+  const retry = () => {
+    setError('');
+    fetchStudents();
+  };
 
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,7 +116,7 @@ export default function AdminStudents() {
       {isLoading ? (
         <PageSkeleton stats={0} rows={5} label="Carregando alunos" />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchStudents} />
+        <ErrorMessage message={error} onRetry={retry} />
       ) : students.length === 0 ? (
         <Card>
           <EmptyState

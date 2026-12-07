@@ -20,8 +20,6 @@ export default function AdminPayments() {
 
   const fetchData = useCallback(async () => {
     try {
-      setError('');
-
       const studentsResponse = await api.get('/api/students');
       setStudents(studentsResponse.data);
 
@@ -29,6 +27,7 @@ export default function AdminPayments() {
         params: { year: selectedYear, month: selectedMonth },
       });
       setPayments(paymentsResponse.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
     } finally {
@@ -37,8 +36,14 @@ export default function AdminPayments() {
   }, [selectedMonth, selectedYear]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchData();
   }, [fetchData]);
+
+  const retry = () => {
+    setError('');
+    fetchData();
+  };
 
   const handleRegisterPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +108,7 @@ export default function AdminPayments() {
       {isLoading ? (
         <PageSkeleton stats={4} rows={4} label="Carregando pagamentos" />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchData} />
+        <ErrorMessage message={error} onRetry={retry} />
       ) : (
         <>
           <section aria-label="Resumo da competência" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

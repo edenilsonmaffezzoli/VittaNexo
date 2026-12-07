@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { CalendarDays, CalendarPlus, History } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, Scheduling, getErrorMessage } from '../services/api';
@@ -34,13 +34,13 @@ export default function Schedule() {
 
   const fetchSchedulings = useCallback(async () => {
     try {
-      setError('');
       const today = toIsoDate();
 
       const response = await api.get('/api/schedulings/my', {
         params: { startDate: activeTab === 'upcoming' ? today : undefined },
       });
       setSchedulings(response.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar agendamentos'));
     } finally {
@@ -49,8 +49,14 @@ export default function Schedule() {
   }, [activeTab]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchSchedulings();
   }, [fetchSchedulings]);
+
+  const retry = () => {
+    setError('');
+    fetchSchedulings();
+  };
 
   const closeSchedule = () => {
     setShowSchedule(false);
@@ -112,7 +118,7 @@ export default function Schedule() {
       {isLoading ? (
         <PageSkeleton stats={0} rows={3} label="Carregando agenda" />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchSchedulings} />
+        <ErrorMessage message={error} onRetry={retry} />
       ) : filteredSchedulings.length === 0 ? (
         <Card>
           <EmptyState

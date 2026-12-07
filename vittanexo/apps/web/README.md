@@ -4,19 +4,17 @@ Website administrativo do sistema VittaNexo para gestão de alunos, agendamentos
 
 ## Tecnologias
 
-- React 18
-- TypeScript
-- Vite
-- Tailwind CSS
-- React Router DOM
+- React 19
+- TypeScript 6
+- Vite 8
+- Tailwind CSS 4 (tokens em `@theme`, no `src/index.css`)
+- React Router 8
 - Axios
-- React Hook Form
-- Zod
 - Lucide React
 
 ## Pré-requisitos
 
-- Node.js 18+
+- Node.js 22.22+ (recomendado: 24 LTS)
 
 ## Instalação
 

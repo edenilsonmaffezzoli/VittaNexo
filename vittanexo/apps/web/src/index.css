@@ -1,6 +1,140 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/* Tokens da identidade VittaNexo (Pulso Vivo). Fonte: Identidade Visual/VittaNexo-brand-kit/04-design-system/tokens.json.
+   Somente cores oficiais; tons suaves usam a cor oficial com opacidade (ex.: bg-state-success/10). */
+@theme {
+  --color-brand-ink: #102a43;
+  --color-brand-coral: #f26b5b;
+  --color-brand-teal: #197c78;
+  --color-brand-mint: #bfe8d8;
+  --color-brand-sky: #d9f1f3;
+  --color-brand-sand: #fff8f2;
+  --color-brand-white: #ffffff;
+  --color-brand-dark: #0e1726;
+
+  --color-text-primary: #102a43;
+  --color-text-secondary: #62748a;
+  --color-text-inverse: #ffffff;
+  --color-text-link: #197c78;
+
+  --color-surface-default: #fff8f2;
+  --color-surface-raised: #ffffff;
+  --color-surface-brand: #0e1726;
+
+  --color-border-subtle: #dce5ec;
+
+  --color-state-success: #23836b;
+  --color-state-warning: #b97818;
+  --color-state-error: #c84646;
+  --color-state-info: #2a6fbd;
+
+  --color-skeleton: #e8eef1;
+
+  --font-display: Manrope, Inter, system-ui, sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: 'Roboto Mono', monospace;
+
+  --text-display: 36px;
+  --text-display--line-height: 1.15;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 700;
+  --text-title: 28px;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.015em;
+  --text-title--font-weight: 700;
+  --text-heading: 20px;
+  --text-heading--line-height: 1.3;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading--font-weight: 600;
+  --text-metric: 28px;
+  --text-metric--line-height: 1.15;
+  --text-metric--letter-spacing: -0.01em;
+  --text-metric--font-weight: 600;
+  --text-body: 16px;
+  --text-body--line-height: 1.5;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 1.45;
+  --text-caption: 12px;
+  --text-caption--line-height: 1.4;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --shadow-sm:
+    0 1px 2px rgba(16, 42, 67, 0.04), 0 2px 8px rgba(16, 42, 67, 0.06);
+  --shadow-md: 0 8px 24px rgba(16, 42, 67, 0.1);
+  --shadow-lg: 0 18px 60px rgba(16, 42, 67, 0.16);
+
+  /* Anel de foco (menta), usado como ring-focus. */
+  --color-focus: #bfe8d8;
+
+  --ease-calm: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --animate-pulse-draw: pulse-draw 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  --animate-shimmer: shimmer 1.6s infinite;
+  --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-scale-in: scale-in 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes pulse-draw {
+    0% {
+      stroke-dashoffset: 220;
+    }
+    55% {
+      stroke-dashoffset: 0;
+    }
+    100% {
+      stroke-dashoffset: -220;
+    }
+  }
+  @keyframes shimmer {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
+/* Tailwind 4 usa currentColor como cor de borda padrão. Mantém a borda sutil da marca e o cursor de mão nos botões, como na versão 3. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-border-subtle, currentcolor);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
 
 @layer base {
   html {
@@ -18,17 +152,11 @@
 
   /* Foco visível consistente: anel menta (brand kit). */
   :focus-visible {
-    @apply outline-none ring-[3px] ring-focus ring-offset-2 ring-offset-white;
+    @apply outline-hidden ring-[3px] ring-focus ring-offset-2 ring-offset-white;
   }
 
   ::selection {
     @apply bg-brand-mint text-brand-ink;
-  }
-}
-
-@layer utilities {
-  .tabular {
-    font-variant-numeric: tabular-nums;
   }
 }
 

@@ -4,7 +4,7 @@ import { Card } from './Card';
 export function Skeleton({ className }: { className?: string }) {
   return (
     <div className={clsx('relative overflow-hidden rounded-sm bg-skeleton', className)} aria-hidden="true">
-      <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/60 to-transparent" />
+      <div className="absolute inset-0 -translate-x-full animate-shimmer bg-linear-to-r from-transparent via-white/60 to-transparent" />
     </div>
   );
 }

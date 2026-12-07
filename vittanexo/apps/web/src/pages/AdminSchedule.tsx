@@ -17,13 +17,12 @@ export default function AdminSchedule() {
 
   const fetchData = useCallback(async () => {
     try {
-      setError('');
-
       // Fetch schedulings for the selected date
       const schedulingsResponse = await api.get('/api/schedulings', {
         params: { startDate: selectedDate, endDate: selectedDate },
       });
       setSchedulings(schedulingsResponse.data);
+      setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
     } finally {
@@ -32,8 +31,14 @@ export default function AdminSchedule() {
   }, [selectedDate]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchData();
   }, [fetchData]);
+
+  const retry = () => {
+    setError('');
+    fetchData();
+  };
 
   const handleCancel = async () => {
     if (!toCancel) return;
@@ -89,7 +94,7 @@ export default function AdminSchedule() {
       {isLoading ? (
         <PageSkeleton stats={0} rows={4} label="Carregando agenda" />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchData} />
+        <ErrorMessage message={error} onRetry={retry} />
       ) : schedulings.length === 0 ? (
         <Card>
           <EmptyState icon={CalendarDays} title="Nenhum agendamento" message={`Nenhuma aula agendada para ${dateLabel}`} />

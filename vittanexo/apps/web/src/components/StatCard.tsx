@@ -6,7 +6,7 @@ import { Card } from './Card';
 type Tone = 'ink' | 'teal' | 'coral' | 'success' | 'warning' | 'error' | 'info';
 
 const tones: Record<Tone, string> = {
-  ink: 'bg-brand-ink/[0.06] text-brand-ink',
+  ink: 'bg-brand-ink/6 text-brand-ink',
   teal: 'bg-brand-mint/60 text-brand-teal',
   coral: 'bg-brand-coral/15 text-brand-ink',
   success: 'bg-state-success/10 text-state-success',

@@ -18,7 +18,9 @@ export function Modal({ open, onClose, title, description, children, footer, siz
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -68,7 +70,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         className={clsx(
-          'relative flex max-h-[92vh] w-full animate-scale-in flex-col rounded-t-xl bg-white shadow-lg focus:outline-none sm:rounded-lg',
+          'relative flex max-h-[92vh] w-full animate-scale-in flex-col rounded-t-xl bg-white shadow-lg focus:outline-hidden sm:rounded-lg',
           size === 'sm' ? 'sm:max-w-md' : 'sm:max-w-lg',
         )}
       >
