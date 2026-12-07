@@ -27,7 +27,8 @@ export function StatCard({ label, value, icon: Icon, tone = 'ink', style }: Stat
   return (
     <AppCard style={[styles.card, style ?? {}]}>
       <View style={styles.header}>
-        <Text style={[text.caption, styles.label]} numberOfLines={1}>
+        {/* Duas linhas: em telas de 360 px, rótulos como "Alunos ativos" não cabem em uma ao lado do ícone. */}
+        <Text style={[text.caption, styles.label]} numberOfLines={2}>
           {label}
         </Text>
         <View style={[styles.icon, { backgroundColor: t.bg }]}>

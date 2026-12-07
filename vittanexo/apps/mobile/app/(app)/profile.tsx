@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Switch } from 'react-native-paper';
-import { useRouter } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Portal, Switch } from 'react-native-paper';
 import { Bell, ChevronRight, KeyRound, LogOut, LucideIcon } from 'lucide-react-native';
 import { useAuth } from '../../src/contexts/AuthContext';
-import { api, Student, getErrorMessage } from '../../src/services/api';
-import { AppCard, Badge, ErrorMessage, Loading, Logo } from '../../src/components';
+import { api, ClientAccount, Student, getErrorMessage } from '../../src/services/api';
+import { AppCard, Badge, ChangePasswordForm, ConfirmDialog, ErrorMessage, InlineAlert, Loading, Logo } from '../../src/components';
 import { alpha, colors, fonts, radius, spacing, text } from '../../src/theme';
 import { formatCurrency, initials } from '../../src/lib/format';
 
@@ -45,47 +44,68 @@ function RowItem({
 }
 
 export default function ProfileScreen() {
-  const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, changePassword } = useAuth();
+  const isClient = user?.role === 'Client';
 
   const [student, setStudent] = useState<Student | null>(null);
+  const [account, setAccount] = useState<ClientAccount | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [notifications, setNotifications] = useState(true);
+  const [showPasswordSheet, setShowPasswordSheet] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  const [showLogoutDialog, setShowLogoutDialog] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const fetchStudent = useCallback(async () => {
+  // O Cliente não tem cadastro de aluno: os dados vêm da conta do estúdio.
+  const fetchProfile = useCallback(async () => {
     try {
-      const response = await api.get('/api/students/me');
-      setStudent(response.data);
+      if (isClient) {
+        const response = await api.get<ClientAccount>('/api/client/me');
+        setAccount(response.data);
+      } else {
+        const response = await api.get<Student>('/api/students/me');
+        setStudent(response.data);
+      }
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar perfil'));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isClient]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
-    fetchStudent();
-  }, [fetchStudent]);
+    fetchProfile();
+  }, [fetchProfile]);
 
   const retry = () => {
     setError('');
-    fetchStudent();
+    fetchProfile();
   };
 
-  const handleLogout = () => {
-    Alert.alert('Sair', 'Tem certeza que deseja sair?', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Sair',
-        style: 'destructive',
-        onPress: async () => {
-          await logout();
-          router.replace('/(auth)/login');
-        },
-      },
-    ]);
+  const openPasswordSheet = () => {
+    setPasswordChanged(false);
+    setShowPasswordSheet(true);
+  };
+
+  // Uma rejeição fica no formulário, que mostra a mensagem da API.
+  const handleChangePassword = async (currentPassword: string, newPassword: string) => {
+    await changePassword(currentPassword, newPassword);
+    setShowPasswordSheet(false);
+    setPasswordChanged(true);
+  };
+
+  // Confirmação com o diálogo do app: o Alert do React Native não abre no navegador.
+  // Ao encerrar a sessão, o layout raiz leva para o login.
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutDialog(false);
+    }
   };
 
   if (isLoading) {
@@ -96,73 +116,103 @@ export default function ProfileScreen() {
     return <ErrorMessage message={error} onRetry={retry} />;
   }
 
-  const name = student?.name || user?.username || '';
+  const name = (isClient ? account?.tradeName : student?.name) || user?.username || '';
+  const subtitle = isClient ? user?.username : student?.email || user?.username;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Identificação */}
-      <AppCard style={styles.header}>
-        <View style={styles.avatarRing}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials(name)}</Text>
-          </View>
-        </View>
-        <Text style={[text.heading, styles.center]}>{name}</Text>
-        <Text style={[text.bodySm, styles.center]}>{student?.email || user?.username}</Text>
-        <Badge label={user?.role === 'Admin' ? 'Administrador' : 'Aluno'} tone="brand" style={styles.role} />
-      </AppCard>
+    <View style={styles.fill}>
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        {passwordChanged ? <InlineAlert tone="success" message="Senha alterada." /> : null}
 
-      {/* Dados do aluno */}
-      {student && (
-        <AppCard>
-          <Text style={[text.heading, styles.cardTitle]}>Informações do aluno</Text>
-          {[
-            ['Frequência semanal', `${student.weeklyFrequency} aulas`],
-            ['Valor mensal', formatCurrency(student.monthlyAmount)],
-            ['Vencimento', `Dia ${student.dueDay}`],
-            ['Telefone', student.phone || 'Não cadastrado'],
-          ].map(([label, value], i, arr) => (
-            <View key={label} style={[styles.infoRow, i === arr.length - 1 && styles.infoRowLast]}>
-              <Text style={text.bodySm}>{label}</Text>
-              <Text style={text.label}>{value}</Text>
+        {/* Identificação */}
+        <AppCard style={styles.header}>
+          <View style={styles.avatarRing}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{initials(name)}</Text>
             </View>
-          ))}
+          </View>
+          <Text style={[text.heading, styles.center]}>{name}</Text>
+          <Text style={[text.bodySm, styles.center]}>{subtitle}</Text>
+          <Badge label={isClient ? 'Cliente' : 'Aluno'} tone="brand" style={styles.role} />
         </AppCard>
-      )}
 
-      {/* Configurações */}
-      <AppCard padded={false} style={styles.listCard}>
-        <Text style={[text.heading, styles.listTitle]}>Configurações</Text>
-        <RowItem
-          icon={Bell}
-          title="Notificações"
-          description="Receber lembretes de aulas"
-          right={<Switch value={notifications} onValueChange={setNotifications} color={colors.brand.teal} />}
-        />
-      </AppCard>
+        {/* Dados do aluno */}
+        {student && (
+          <AppCard>
+            <Text style={[text.heading, styles.cardTitle]}>Informações do aluno</Text>
+            {[
+              ['Frequência semanal', `${student.weeklyFrequency} aulas`],
+              ['Valor mensal', formatCurrency(student.monthlyAmount)],
+              ['Vencimento', `Dia ${student.dueDay}`],
+              ['Telefone', student.phone || 'Não cadastrado'],
+            ].map(([label, value], i, arr) => (
+              <View key={label} style={[styles.infoRow, i === arr.length - 1 && styles.infoRowLast]}>
+                <Text style={text.bodySm}>{label}</Text>
+                <Text style={text.label}>{value}</Text>
+              </View>
+            ))}
+          </AppCard>
+        )}
 
-      {/* Conta */}
-      <AppCard padded={false} style={styles.listCard}>
-        <Text style={[text.heading, styles.listTitle]}>Conta</Text>
-        <RowItem
-          icon={KeyRound}
-          title="Alterar senha"
-          description="Atualizar sua senha"
-          onPress={() => {
-            // Funcionalidade em desenvolvimento
-          }}
-          right={<ChevronRight size={18} color={colors.text.secondary} strokeWidth={1.75} />}
-        />
-        <View style={styles.separator} />
-        <RowItem icon={LogOut} title="Sair" description="Encerrar sessão" onPress={handleLogout} danger />
-      </AppCard>
+        {/* Configurações */}
+        <AppCard padded={false} style={styles.listCard}>
+          <Text style={[text.heading, styles.listTitle]}>Configurações</Text>
+          <RowItem
+            icon={Bell}
+            title="Notificações"
+            description="Receber lembretes de aulas"
+            right={<Switch value={notifications} onValueChange={setNotifications} color={colors.brand.teal} />}
+          />
+        </AppCard>
 
-      {/* Assinatura */}
-      <View style={styles.footer}>
-        <Logo variant="horizontal" width={120} />
-        <Text style={[text.caption, styles.version]}>Versão 1.0.0 · © {new Date().getFullYear()} VittaNexo</Text>
-      </View>
-    </ScrollView>
+        {/* Conta */}
+        <AppCard padded={false} style={styles.listCard}>
+          <Text style={[text.heading, styles.listTitle]}>Conta</Text>
+          <RowItem
+            icon={KeyRound}
+            title="Alterar senha"
+            description="Atualizar sua senha"
+            onPress={openPasswordSheet}
+            right={<ChevronRight size={18} color={colors.text.secondary} strokeWidth={1.75} />}
+          />
+          <View style={styles.separator} />
+          <RowItem icon={LogOut} title="Sair" description="Encerrar sessão" onPress={() => setShowLogoutDialog(true)} danger />
+        </AppCard>
+
+        {/* Assinatura */}
+        <View style={styles.footer}>
+          <Logo variant="horizontal" width={120} />
+          <Text style={[text.caption, styles.version]}>Versão 1.0.0 · © {new Date().getFullYear()} VittaNexo</Text>
+        </View>
+      </ScrollView>
+
+      {/* Troca voluntária de senha (Requisito 13.2) */}
+      <Portal>
+        <Modal visible={showPasswordSheet} onDismiss={() => setShowPasswordSheet(false)} contentContainerStyle={styles.sheet}>
+          <View style={styles.handle} />
+          <Text style={text.heading}>Alterar senha</Text>
+          <Text style={[text.bodySm, styles.sheetSubtitle]}>Informe a senha atual e escolha uma senha nova.</Text>
+          <ChangePasswordForm
+            onSubmit={handleChangePassword}
+            currentLabel="Senha atual"
+            submitLabel="Salvar nova senha"
+            onCancel={() => setShowPasswordSheet(false)}
+          />
+        </Modal>
+      </Portal>
+
+      <ConfirmDialog
+        visible={showLogoutDialog}
+        title="Sair"
+        message="Tem certeza que deseja sair?"
+        confirmLabel="Sair"
+        cancelLabel="Cancelar"
+        tone="danger"
+        loading={isLoggingOut}
+        onConfirm={handleLogout}
+        onCancel={() => setShowLogoutDialog(false)}
+      />
+    </View>
   );
 }
 
@@ -265,5 +315,23 @@ const styles = StyleSheet.create({
   },
   version: {
     textAlign: 'center',
+  },
+  sheet: {
+    backgroundColor: colors.surface.raised,
+    padding: spacing[6],
+    margin: spacing[4],
+    borderRadius: radius.lg,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border.subtle,
+    marginBottom: spacing[4],
+  },
+  sheetSubtitle: {
+    marginTop: spacing[1],
+    marginBottom: spacing[5],
   },
 });

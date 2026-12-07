@@ -10,7 +10,7 @@ import { colors, fonts, radius, spacing, text } from '../../src/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, sessionNotice, clearSessionNotice } = useAuth();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -25,10 +25,12 @@ export default function LoginScreen() {
 
     setIsLoading(true);
     setError('');
+    clearSessionNotice();
 
     try {
+      // Com a sessão gravada, a navegação do layout raiz leva ao Início
+      // ou à criação de senha nova, quando a senha é provisória.
       await login(username, password);
-      router.replace('/(app)/home');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao fazer login. Verifique suas credenciais.'));
     } finally {
@@ -46,7 +48,7 @@ export default function LoginScreen() {
             </View>
 
             <Text style={text.title}>Entrar</Text>
-            <Text style={[text.bodySm, styles.subtitle]}>Use o usuário e a senha fornecidos pelo administrador.</Text>
+            <Text style={[text.bodySm, styles.subtitle]}>Use o usuário e a senha que você recebeu do seu estúdio ou do VittaNexo.</Text>
 
             <AppInput
               label="Usuário"
@@ -87,17 +89,20 @@ export default function LoginScreen() {
               <Text style={styles.link}>Esqueci minha senha</Text>
             </Pressable>
 
+            {/* Sessão encerrada pela API (ex.: Cliente desativado pelo ADM). */}
+            {sessionNotice && !error ? <InlineAlert tone="warning" message={sessionNotice} /> : null}
             {error ? <InlineAlert tone="error" message={error} /> : null}
 
             <AppButton title="Entrar" onPress={handleLogin} loading={isLoading} fullWidth size="large" />
 
             <View style={styles.demo}>
               <Text style={styles.demoTitle}>AMBIENTE DE DEMONSTRAÇÃO</Text>
+              {/* O ADM usa só o Portal, por isso não aparece aqui. */}
               <Text style={styles.demoText}>
-                <Text style={styles.demoLabel}>Aluno  </Text>usuarioteste / senhateste
+                <Text style={styles.demoLabel}>Cliente  </Text>clientedemo / senhacliente
               </Text>
               <Text style={styles.demoText}>
-                <Text style={styles.demoLabel}>Admin  </Text>usuarioadm / senhaadm
+                <Text style={styles.demoLabel}>Aluno    </Text>usuarioteste / senhateste
               </Text>
             </View>
           </View>

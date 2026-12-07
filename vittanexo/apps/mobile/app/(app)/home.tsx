@@ -2,10 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { CalendarDays, CalendarPlus } from 'lucide-react-native';
+import { CalendarClock, CalendarDays, CalendarPlus, Users } from 'lucide-react-native';
 import { useAuth } from '../../src/contexts/AuthContext';
-import { api, Student, Scheduling, getErrorMessage } from '../../src/services/api';
-import { AppButton, AppCard, Badge, ErrorMessage, InlineAlert, Loading, Logo } from '../../src/components';
+import { api, ClientAccount, Student, Scheduling, getErrorMessage } from '../../src/services/api';
+import {
+  AppButton,
+  AppCard,
+  Badge,
+  ClientBillingBanner,
+  ErrorMessage,
+  InlineAlert,
+  Loading,
+  Logo,
+  StatCard,
+} from '../../src/components';
 import { alpha, colors, fonts, radius, spacing, text } from '../../src/theme';
 import { dateParts, formatDateLong, formatTime, initials, schedulingStatus, toIsoDate } from '../../src/lib/format';
 import { NEW_SCHEDULING_ROUTE } from '../../src/lib/routes';
@@ -14,6 +24,112 @@ import { NEW_SCHEDULING_ROUTE } from '../../src/lib/routes';
 const MAX_ITEMS = 5;
 
 export default function HomeScreen() {
+  const { user } = useAuth();
+  // O Cliente (estúdio) não tem cadastro de aluno: tem um Início próprio.
+  return user?.role === 'Client' ? <ClientHome /> : <StudentHome />;
+}
+
+/** Início do Cliente: conta com o VittaNexo, uso do limite de alunos e aulas de hoje. */
+function ClientHome() {
+  const router = useRouter();
+  const { user } = useAuth();
+
+  const [account, setAccount] = useState<ClientAccount | null>(null);
+  const [todayCount, setTodayCount] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchData = useCallback(async () => {
+    try {
+      const today = toIsoDate();
+      const [accountResponse, todayResponse] = await Promise.all([
+        api.get<ClientAccount>('/api/client/me'),
+        api.get<Scheduling[]>('/api/schedulings', { params: { startDate: today, endDate: today } }),
+      ]);
+      setAccount(accountResponse.data);
+      // Aulas que acontecem hoje: agendadas e já concluídas (sem canceladas e transferidas).
+      setTodayCount(todayResponse.data.filter((s) => s.status === 'Scheduled' || s.status === 'Completed').length);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Erro ao carregar dados'));
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
+    fetchData();
+  }, [fetchData]);
+
+  const retry = () => {
+    setError('');
+    fetchData();
+  };
+
+  const onRefresh = () => {
+    setIsRefreshing(true);
+    fetchData();
+  };
+
+  if (isLoading) {
+    return <Loading fullScreen message="Carregando dados..." />;
+  }
+
+  if (error) {
+    return <ErrorMessage message={error} onRetry={retry} />;
+  }
+
+  const name = account?.tradeName || user?.username || '';
+  const active = account?.activeStudents ?? 0;
+  const max = account?.maxStudents ?? 0;
+  const atLimit = max > 0 && active >= max;
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.brand.teal} colors={[colors.brand.teal]} />}
+      >
+        <View style={styles.topBar}>
+          <Logo variant="horizontal" width={132} />
+          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Text style={styles.avatarText}>{initials(name)}</Text>
+          </View>
+        </View>
+
+        <Text style={text.overline}>Início</Text>
+        <Text style={[text.title, styles.greeting]}>Olá, {name}</Text>
+
+        <ClientBillingBanner account={account} />
+
+        <View style={styles.statsRow}>
+          <StatCard label="Alunos ativos" value={`${active} de ${max}`} icon={Users} tone={atLimit ? 'warning' : 'teal'} />
+          <StatCard label="Aulas hoje" value={todayCount} icon={CalendarDays} tone="ink" />
+        </View>
+        {atLimit && <Text style={[text.caption, styles.limitNote]}>Limite de alunos do plano atingido.</Text>}
+
+        <AppCard>
+          <Text style={[text.heading, styles.shortcutsTitle]}>Atalhos</Text>
+          <AppButton title="Ver agenda" icon={CalendarDays} variant="secondary" onPress={() => router.push('/(app)/schedule')} fullWidth />
+          <AppButton
+            title="Horários liberados"
+            icon={CalendarClock}
+            variant="secondary"
+            onPress={() => router.push('/(app)/slots')}
+            fullWidth
+            style={styles.shortcutGap}
+          />
+        </AppCard>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+/** Início do Aluno. */
+function StudentHome() {
   const router = useRouter();
   const { user } = useAuth();
 
@@ -348,5 +464,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: spacing[3],
+  },
+  limitNote: {
+    marginTop: -spacing[2],
+    marginBottom: spacing[4],
+  },
+  shortcutsTitle: {
+    marginBottom: spacing[3],
+  },
+  shortcutGap: {
+    marginTop: spacing[2],
   },
 });

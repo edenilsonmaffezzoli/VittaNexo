@@ -11,3 +11,5 @@ export { StatCard } from './StatCard';
 export { Logo } from './Logo';
 export { ScheduleClassSheet } from './ScheduleClassSheet';
 export { ConfirmDialog } from './ConfirmDialog';
+export { ChangePasswordForm, validateChangePassword, PASSWORD_MESSAGES } from './ChangePasswordForm';
+export { ClientBillingBanner, overdueInvoiceLine } from './ClientBillingBanner';

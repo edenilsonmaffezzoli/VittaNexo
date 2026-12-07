@@ -14,7 +14,10 @@ type TabType = 'upcoming' | 'past';
 export default function ScheduleScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
+  // O Cliente (estúdio) vê a agenda de todos os alunos; o Aluno, só a dele.
+  const isClient = user?.role === 'Client';
+  // Só o Aluno agenda pelo App: o agendamento usa o aluno da sessão.
+  const canSelfSchedule = !isClient;
 
   const [activeTab, setActiveTab] = useState<TabType>('upcoming');
   const [schedulings, setSchedulings] = useState<Scheduling[]>([]);
@@ -45,7 +48,7 @@ export default function ScheduleScreen() {
     try {
       const today = toIsoDate();
 
-      const endpoint = isAdmin ? '/api/schedulings' : '/api/schedulings/my';
+      const endpoint = isClient ? '/api/schedulings' : '/api/schedulings/my';
 
       const params = activeTab === 'upcoming' ? { startDate: today } : {};
 
@@ -57,7 +60,7 @@ export default function ScheduleScreen() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [activeTab, isAdmin]);
+  }, [activeTab, isClient]);
 
   useEffect(() => {
     fetchSchedulings();
@@ -140,9 +143,15 @@ export default function ScheduleScreen() {
             <EmptyState
               icon={activeTab === 'upcoming' ? CalendarDays : History}
               title="Nenhum agendamento"
-              message={activeTab === 'upcoming' ? 'Você não tem aulas agendadas' : 'Nenhum histórico de aulas'}
-              actionLabel={activeTab === 'upcoming' ? 'Agendar aula' : undefined}
-              onAction={activeTab === 'upcoming' ? () => setManualOpen(true) : undefined}
+              message={
+                activeTab === 'upcoming'
+                  ? isClient
+                    ? 'Nenhuma aula agendada pelos alunos'
+                    : 'Você não tem aulas agendadas'
+                  : 'Nenhum histórico de aulas'
+              }
+              actionLabel={canSelfSchedule && activeTab === 'upcoming' ? 'Agendar aula' : undefined}
+              onAction={canSelfSchedule && activeTab === 'upcoming' ? () => setManualOpen(true) : undefined}
             />
           </AppCard>
         ) : (
@@ -168,7 +177,7 @@ export default function ScheduleScreen() {
                   </View>
                   <View style={styles.rowBody}>
                     <Text style={[text.bodyStrong, cancelled && styles.muted]} numberOfLines={1}>
-                      {isAdmin && scheduling.studentName ? scheduling.studentName : formatDateLong(scheduling.scheduledDate)}
+                      {isClient && scheduling.studentName ? scheduling.studentName : formatDateLong(scheduling.scheduledDate)}
                     </Text>
                     <View style={styles.rowMeta}>
                       <Text style={text.bodySm}>
@@ -186,17 +195,21 @@ export default function ScheduleScreen() {
         )}
       </ScrollView>
 
-      {/* Ação principal */}
-      <FAB
-        icon={({ size }) => <Plus size={size} color={colors.brand.ink} strokeWidth={2} />}
-        style={styles.fab}
-        color={colors.brand.ink}
-        onPress={() => setManualOpen(true)}
-        label="Agendar"
-        accessibilityLabel="Agendar aula"
-      />
+      {/* Ação principal: o Aluno agenda a própria aula. */}
+      {canSelfSchedule && (
+        <FAB
+          icon={({ size }) => <Plus size={size} color={colors.brand.ink} strokeWidth={2} />}
+          style={styles.fab}
+          color={colors.brand.ink}
+          onPress={() => setManualOpen(true)}
+          label="Agendar"
+          accessibilityLabel="Agendar aula"
+        />
+      )}
 
-      <ScheduleClassSheet visible={showSchedule} studentId={user?.studentId} onDismiss={closeSchedule} onScheduled={handleScheduled} />
+      {canSelfSchedule && (
+        <ScheduleClassSheet visible={showSchedule} studentId={user?.studentId} onDismiss={closeSchedule} onScheduled={handleScheduled} />
+      )}
 
       {/* Detalhes da aula */}
       <Portal>
@@ -210,7 +223,7 @@ export default function ScheduleScreen() {
                 {[
                   ['Data', formatDateLong(selectedScheduling.scheduledDate)],
                   ['Horário', `${formatTime(selectedScheduling.startTime)} – ${formatTime(selectedScheduling.endTime)}`],
-                  ...(isAdmin && selectedScheduling.studentName ? [['Aluno', selectedScheduling.studentName]] : []),
+                  ...(isClient && selectedScheduling.studentName ? [['Aluno', selectedScheduling.studentName]] : []),
                 ].map(([label, value]) => (
                   <View key={label} style={styles.detailRow}>
                     <Text style={text.bodySm}>{label}</Text>

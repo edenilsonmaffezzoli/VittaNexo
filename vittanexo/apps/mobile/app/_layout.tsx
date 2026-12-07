@@ -15,7 +15,7 @@ import { Loading } from '../src/components';
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function RootLayoutNav() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, mustChangePassword } = useAuth();
 
   if (isLoading) {
     return <Loading fullScreen message="Carregando..." />;
@@ -28,11 +28,15 @@ function RootLayoutNav() {
         contentStyle: { backgroundColor: theme.colors.background },
       }}
     >
-      {/* Quando a sessão muda (login, sair ou token recusado), o Expo Router leva para o grupo liberado. */}
+      {/* Quando a sessão muda (login, sair, troca de senha ou token recusado), o Expo Router leva para o grupo liberado. */}
       <Stack.Protected guard={!isAuthenticated}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={isAuthenticated}>
+      {/* Senha provisória: só a tela de criação de senha nova fica liberada (Requisito 12.8). */}
+      <Stack.Protected guard={isAuthenticated && mustChangePassword}>
+        <Stack.Screen name="(password)" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={isAuthenticated && !mustChangePassword}>
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>

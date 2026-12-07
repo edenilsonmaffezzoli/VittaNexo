@@ -1,12 +1,134 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CircleCheck, Clock, Receipt } from 'lucide-react-native';
+import { useAuth } from '../../src/contexts/AuthContext';
 import { api, MonthlyPayment, getErrorMessage } from '../../src/services/api';
 import { AppCard, Badge, EmptyState, ErrorMessage, Loading, StatCard } from '../../src/components';
 import { colors, spacing, text } from '../../src/theme';
 import { formatCurrency, formatMonth, paymentStatus } from '../../src/lib/format';
 
 export default function PaymentsScreen() {
+  const { user } = useAuth();
+  return user?.role === 'Client' ? <ClientPayments /> : <StudentPayments />;
+}
+
+// Ordem dos grupos na lista do Cliente: primeiro o que precisa de atenção.
+const STATUS_GROUPS = ['Overdue', 'Pending', 'Paid', 'Waived'] as const;
+const GROUP_TITLES: Record<string, string> = {
+  Overdue: 'Atrasadas',
+  Pending: 'Pendentes',
+  Paid: 'Pagas',
+  Waived: 'Isentas',
+};
+
+/** Mensalidades dos alunos do estúdio, só para consulta. O registro de pagamento fica no Portal. */
+function ClientPayments() {
+  const [payments, setPayments] = useState<MonthlyPayment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchPayments = useCallback(async () => {
+    try {
+      const response = await api.get<MonthlyPayment[]>('/api/payments');
+      setPayments(response.data);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Erro ao carregar mensalidades'));
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial: o estado só muda depois do await, com a resposta
+    fetchPayments();
+  }, [fetchPayments]);
+
+  const retry = () => {
+    setError('');
+    fetchPayments();
+  };
+
+  const onRefresh = () => {
+    setIsRefreshing(true);
+    fetchPayments();
+  };
+
+  if (isLoading) {
+    return <Loading message="Carregando mensalidades..." style={styles.fill} />;
+  }
+
+  if (error) {
+    return <ErrorMessage message={error} onRetry={retry} />;
+  }
+
+  const totalOpen = payments.filter((p) => p.status === 'Pending' || p.status === 'Overdue').reduce((sum, p) => sum + p.amount, 0);
+  const totalPaid = payments.filter((p) => p.status === 'Paid').reduce((sum, p) => sum + (p.paidAmount || 0), 0);
+  // Mais recentes primeiro; dentro do mês, por nome do aluno.
+  const sorted = [...payments].sort(
+    (a, b) => b.year - a.year || b.month - a.month || (a.studentName || '').localeCompare(b.studentName || '', 'pt-BR')
+  );
+  const groups = [
+    ...STATUS_GROUPS.map((status) => ({ status, items: sorted.filter((p) => p.status === status) })),
+    // Situação desconhecida (não deve acontecer) não some da lista.
+    { status: 'Other', items: sorted.filter((p) => !(STATUS_GROUPS as readonly string[]).includes(p.status)) },
+  ].filter((g) => g.items.length > 0);
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.brand.teal} colors={[colors.brand.teal]} />}
+    >
+      <View style={styles.summaryRow}>
+        <StatCard label="Recebido" value={formatCurrency(totalPaid)} icon={CircleCheck} tone="success" />
+        <StatCard label="Em aberto" value={formatCurrency(totalOpen)} icon={Clock} tone={totalOpen > 0 ? 'warning' : 'ink'} />
+      </View>
+      <Text style={[text.caption, styles.readOnlyNote]}>Para registrar pagamentos, use o portal do VittaNexo.</Text>
+
+      {groups.length === 0 ? (
+        <AppCard>
+          <EmptyState icon={Receipt} title="Nenhuma mensalidade" message="Os seus alunos ainda não têm mensalidades geradas" />
+        </AppCard>
+      ) : (
+        groups.map((group) => (
+          <View key={group.status}>
+            <Text style={[text.heading, styles.sectionTitle]}>
+              {GROUP_TITLES[group.status] ?? 'Outras'} ({group.items.length})
+            </Text>
+            <AppCard padded={false} style={styles.groupCard}>
+              {group.items.map((payment, i) => {
+                const status = paymentStatus(payment.status);
+                return (
+                  <View
+                    key={payment.id}
+                    style={[styles.clientRow, i > 0 && styles.clientRowBorder]}
+                    accessible
+                    accessibilityLabel={`${payment.studentName}, ${formatMonth(payment.month)} de ${payment.year}, ${formatCurrency(payment.amount)}, ${status.label}`}
+                  >
+                    <View style={styles.flex}>
+                      <Text style={text.bodyStrong} numberOfLines={1}>
+                        {payment.studentName}
+                      </Text>
+                      <Text style={text.caption}>
+                        {formatMonth(payment.month)}/{payment.year} · {formatCurrency(payment.amount)}
+                      </Text>
+                    </View>
+                    <Badge label={status.label} tone={status.tone} />
+                  </View>
+                );
+              })}
+            </AppCard>
+          </View>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+/** Mensalidades do próprio Aluno. */
+function StudentPayments() {
   const [payments, setPayments] = useState<MonthlyPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -164,5 +286,22 @@ const styles = StyleSheet.create({
   },
   paid: {
     color: colors.state.success,
+  },
+  readOnlyNote: {
+    marginBottom: spacing[2],
+  },
+  groupCard: {
+    paddingVertical: spacing[1],
+  },
+  clientRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingHorizontal: spacing[5],
+    paddingVertical: spacing[3],
+  },
+  clientRowBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border.subtle,
   },
 });

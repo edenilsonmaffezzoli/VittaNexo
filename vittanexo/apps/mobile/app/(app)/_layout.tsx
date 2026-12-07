@@ -1,4 +1,5 @@
 import React from 'react';
+import { Pressable, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarClock, CalendarDays, Home, UserRound, Wallet } from 'lucide-react-native';
@@ -8,9 +9,12 @@ import { colors, fonts } from '../../src/theme';
 export default function AppLayout() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
+  const isClient = user?.role === 'Client';
   // Altura com a área segura inferior (indicador de início do iPhone, barra de gestos do Android).
   const bottom = Math.max(insets.bottom, 8);
+  // O Cliente tem 5 abas: em telas de 360 a 390 px, "Mensalidades" só cabe inteiro com rótulo
+  // de 10 px e sem o recuo lateral fixo (5 px de cada lado) do botão padrão da aba.
+  const compactLabels = isClient;
 
   return (
     <Tabs
@@ -27,10 +31,19 @@ export default function AppLayout() {
         },
         tabBarLabelStyle: {
           fontFamily: fonts.medium,
-          fontSize: 11,
+          fontSize: compactLabels ? 10 : 11,
           color: colors.text.primary,
         },
         tabBarItemStyle: { minHeight: 44 },
+        // Botão da aba sem recuo lateral. O `href` fica de fora para o toque navegar pelo
+        // roteador, sem abrir o link no navegador; a `ref` genérica não serve ao Pressable.
+        ...(compactLabels
+          ? {
+              tabBarButton: ({ href: _href, ref: _ref, style, ...props }) => (
+                <Pressable {...props} style={[style, styles.compactTab]} />
+              ),
+            }
+          : null),
         headerStyle: { backgroundColor: colors.surface.default },
         headerTitleStyle: { fontFamily: fonts.display, fontSize: 20, color: colors.text.primary },
         headerTitleAlign: 'left',
@@ -50,7 +63,7 @@ export default function AppLayout() {
         name="schedule"
         options={{
           title: 'Agenda',
-          headerTitle: 'Minha agenda',
+          headerTitle: isClient ? 'Agenda geral' : 'Minha agenda',
           tabBarIcon: ({ color, size }) => <CalendarDays size={size} color={color} strokeWidth={1.75} />,
         }}
       />
@@ -59,8 +72,8 @@ export default function AppLayout() {
         options={{
           title: 'Horários',
           headerTitle: 'Horários liberados',
-          // Só o administrador vê esta aba.
-          href: isAdmin ? undefined : null,
+          // Só o Cliente (estúdio) vê esta aba.
+          href: isClient ? undefined : null,
           tabBarIcon: ({ color, size }) => <CalendarClock size={size} color={color} strokeWidth={1.75} />,
         }}
       />
@@ -68,6 +81,7 @@ export default function AppLayout() {
         name="payments"
         options={{
           title: 'Mensalidades',
+          headerTitle: isClient ? 'Mensalidades dos alunos' : 'Mensalidades',
           tabBarIcon: ({ color, size }) => <Wallet size={size} color={color} strokeWidth={1.75} />,
         }}
       />
@@ -82,3 +96,9 @@ export default function AppLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  compactTab: {
+    paddingHorizontal: 0,
+  },
+});

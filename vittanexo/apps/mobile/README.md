@@ -64,8 +64,10 @@ app/                # Rotas do Expo Router
 
 ## Credenciais de Demonstração
 
+- **Cliente (Studio Demo):** clientedemo / senhacliente
 - **Aluno:** usuarioteste / senhateste
-- **Administrador:** usuarioadm / senhaadm
+
+O ADM (`usuarioadm`) usa só o portal web. Se entrar no app, a sessão é encerrada com o aviso "O ADM usa o portal do VittaNexo".
 
 ## API
 

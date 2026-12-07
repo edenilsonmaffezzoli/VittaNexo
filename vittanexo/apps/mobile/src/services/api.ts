@@ -42,16 +42,35 @@ export interface LoginRequest {
   password: string;
 }
 
+/** Perfis da API: ADM (dono da plataforma), Cliente (estúdio) e Aluno. */
+export type UserRole = 'Admin' | 'Client' | 'Student';
+
 export interface LoginResponse {
   token: string;
   user: {
     id: string;
     username: string;
-    role: string;
+    role: UserRole;
     isActive: boolean;
-    studentId?: string;
+    studentId?: string | null;
+    clientId?: string | null;
   };
+  /** Verdadeiro quando o usuário entrou com senha provisória e precisa criar uma senha nova. */
+  mustChangePassword: boolean;
+  clientId?: string | null;
 }
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+/** Códigos que a API devolve em `code` nas respostas 401 e 403 de conta. */
+export const ACCOUNT_ERROR_CODES = {
+  clientInactive: 'CLIENTE_INATIVO',
+  mustChangePassword: 'TROCA_DE_SENHA_OBRIGATORIA',
+  invalidSession: 'SESSAO_INVALIDA',
+} as const;
 
 export interface Student {
   id: string;
@@ -94,6 +113,29 @@ export interface MonthlyPayment {
   paidAmount?: number;
   paymentMethod?: string;
   observation?: string;
+}
+
+/** Mensalidade da plataforma (o que o Cliente paga ao VittaNexo). */
+export interface ClientInvoice {
+  id: string;
+  year: number;
+  month: number;
+  amount: number;
+  dueDate: string;
+  /** 'Paga', 'EmAberto' ou 'Atrasada'. */
+  status: string;
+  daysOverdue: number;
+}
+
+/** Conta do Cliente (GET /api/client/me). */
+export interface ClientAccount {
+  tradeName: string;
+  /** 'EmDia', 'EmAberto' ou 'Atrasado'. */
+  situation: string;
+  activeStudents: number;
+  maxStudents: number;
+  /** Só as mensalidades em aberto e atrasadas, da mais antiga para a mais recente. */
+  invoices: ClientInvoice[];
 }
 
 export interface CreateSchedulingRequest {
@@ -165,11 +207,28 @@ export interface DaySlot {
 
 export interface ApiError {
   message: string;
+  code?: string;
   errors?: Record<string, string[]>;
 }
 
-/** Mensagem de erro devolvida pela API, ou `fallback`. */
+/** Erro do próprio app com mensagem pronta para mostrar ao usuário. */
+export class UserFacingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UserFacingError';
+  }
+}
+
+/** Código de erro de conta (`code`) devolvido pela API, se houver. */
+export function getErrorCode(error: unknown): string | undefined {
+  return isAxiosError<ApiError>(error) ? error.response?.data?.code : undefined;
+}
+
+/** Mensagem de erro devolvida pela API (ou de um `UserFacingError`), ou `fallback`. */
 export function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof UserFacingError) {
+    return error.message;
+  }
   if (isAxiosError<ApiError>(error)) {
     return error.response?.data?.message || fallback;
   }
