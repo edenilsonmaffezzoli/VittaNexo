@@ -7,11 +7,11 @@ const API_BASE_URL = import.meta.env.VITE_API_URL ?? '';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000,
+  // O plano gratuito do Render hiberna; a primeira chamada pode levar até ~60 s.
+  timeout: 90000,
   headers: {
     'Content-Type': 'application/json',
   },
-  withCredentials: true,
 });
 
 // Interceptor para adicionar token
@@ -35,8 +35,9 @@ api.interceptors.response.use(
       localStorage.removeItem('vittanexo_auth_token');
       localStorage.removeItem('vittanexo_user');
       delete api.defaults.headers.common['Authorization'];
-      if (window.location.pathname !== '/login') {
-        window.location.assign('/login');
+      const loginPath = `${import.meta.env.BASE_URL}login`;
+      if (window.location.pathname !== loginPath) {
+        window.location.assign(loginPath);
       }
     }
     return Promise.reject(error);

@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 
 export default defineConfig({
+  // GitHub Pages publica o site em /<repositório>/. O workflow define VITE_BASE_PATH=/VittaNexo/.
+  // Em desenvolvimento a base continua "/".
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react()],
   resolve: {
     alias: {

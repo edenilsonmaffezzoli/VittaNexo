@@ -2,13 +2,16 @@ import clsx from 'clsx';
 
 // Arquivos em /public/brand: cópias dos originais Pulso Vivo com o nome em contorno
 // e a área do SVG ajustada ao desenho. Ver public/brand/README.md.
+// Respeita o caminho base do site (ex.: /VittaNexo/ no GitHub Pages).
+const BRAND = `${import.meta.env.BASE_URL}brand/`;
+
 const FILES = {
-  horizontal: { src: '/brand/pulso-vivo-horizontal.svg', ratio: 461.32 / 90 },
-  negative: { src: '/brand/pulso-vivo-horizontal-negativo.svg', ratio: 461.32 / 90 },
-  vertical: { src: '/brand/pulso-vivo-vertical.svg', ratio: 203.82 / 161.45 },
-  symbol: { src: '/brand/pulso-vivo-simbolo.svg', ratio: 146 / 90 },
-  'symbol-negative': { src: '/brand/pulso-vivo-simbolo-negativo.svg', ratio: 146 / 90 },
-  mono: { src: '/brand/pulso-vivo-monocromatico.svg', ratio: 461.32 / 90 },
+  horizontal: { src: BRAND + 'pulso-vivo-horizontal.svg', ratio: 461.32 / 90 },
+  negative: { src: BRAND + 'pulso-vivo-horizontal-negativo.svg', ratio: 461.32 / 90 },
+  vertical: { src: BRAND + 'pulso-vivo-vertical.svg', ratio: 203.82 / 161.45 },
+  symbol: { src: BRAND + 'pulso-vivo-simbolo.svg', ratio: 146 / 90 },
+  'symbol-negative': { src: BRAND + 'pulso-vivo-simbolo-negativo.svg', ratio: 146 / 90 },
+  mono: { src: BRAND + 'pulso-vivo-monocromatico.svg', ratio: 461.32 / 90 },
 } as const;
 
 export type LogoVariant = keyof typeof FILES;

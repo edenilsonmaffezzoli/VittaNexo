@@ -1,0 +1,63 @@
+# Publica o site (vittanexo/apps/web) no GitHub Pages a cada push na main que mexa no site.
+# Endereço: https://edenilsonmaffezzoli.github.io/VittaNexo/
+# Pré-requisito único: Settings > Pages > Source = "GitHub Actions".
+name: Deploy do site no GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'vittanexo/apps/web/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vittanexo/apps/web
+    env:
+      # Caminho do site no Pages: /<nome do repositório>/
+      VITE_BASE_PATH: /${{ github.event.repository.name }}/
+      # API publicada no Render. Pode ser trocada pela variável de repositório VITE_API_URL.
+      VITE_API_URL: ${{ vars.VITE_API_URL || 'https://vittanexo-api.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vittanexo/apps/web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+      # Rotas como /VittaNexo/dashboard não existem como arquivo no Pages.
+      # O 404.html igual ao index.html deixa o React Router resolver a rota.
+      - run: cp dist/index.html dist/404.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: vittanexo/apps/web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
