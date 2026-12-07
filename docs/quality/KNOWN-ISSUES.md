@@ -84,7 +84,7 @@ Encontrados durante a análise da modernização visual. Ficam fora do escopo de
 | F-01 | **Alto** | As aulas aparecem com **um dia a menos** no web e no mobile. A API devolve `"scheduledDate":"2026-12-07T00:00:00Z"`, e `new Date(...)` no fuso America/Sao_Paulo vira 06/12 às 21:00. A causa é o conversor UTC que adicionei ao `DbContext` para o PostgreSQL aceitar as datas: ele marca a data da aula, que é só um dia, como meia-noite UTC. | Verificado na API |
 | F-02 | Alto | O botão "Agendar" do mobile leva a `/(app)/schedule/new`, que não existe. | Observado no código (N-02) |
 | F-03 | Médio | Telas previstas no MVP que não existem: edição de aluno, agendamento, transferência e recorrência pela interface (aluno e administrador) e Configurações. A modernização não as cria. | Observado no código |
-| F-04 | Médio | Controles sem ação: "Alterar senha" no Perfil (web e mobile) e a chave "Notificações" no Perfil mobile. | Observado no código |
+| F-04 | Médio | Controle sem ação: a chave "Notificações" no Perfil mobile. | Observado no código |
 | F-05 | Médio | As credenciais de demonstração aparecem na tela de login em qualquer ambiente, inclusive num build de produção. | Observado no código |
 | F-06 | Baixo | O "Total recebido" do painel admin soma pagamentos da lista de pendentes e tende a zero (M-04). | Observado no código |
 
@@ -96,3 +96,25 @@ Encontrados durante a análise da modernização visual. Ficam fora do escopo de
 | F-02 / F-03 (agendamento) | **Resolvido.** Aluno agenda aula avulsa pelo web ("Agendar aula" no Início e na Agenda) e pelo app (botão "Agendar"). Transferência, recorrência e agendamento pelo administrador continuam sem tela. |
 | A-04 | **Resolvido.** A contagem semanal descontava as canceladas duas vezes e permitia passar do limite (o aluno demo chegou a 3 aulas com limite 2). Agora conta só as aulas ativas, em semana de segunda a domingo no fuso America/Sao_Paulo. Teste de regressão em `SchedulingServiceTests`. |
 | N-06 | Baixo | No app rodando no navegador, a confirmação "Aula agendada" (`Alert.alert`) não aparece, porque o React Native Web não implementa alertas nativos. A aula aparece na lista. |
+
+---
+
+## Gestão de Clientes (07/12/2026)
+
+Situação depois da especificação `client-management` (perfis ADM, Cliente e Aluno).
+
+| ID | Estado |
+|---|---|
+| F-04 | **Parcial.** "Alterar senha" no Perfil passou a funcionar no web e no mobile (formulário com senha atual, senha nova e confirmação), e o item saiu da descrição de F-04. A chave "Notificações" do Perfil mobile continua sem ação. |
+| C-05 | **Aberto.** O token do Portal continua em `localStorage` (`apps/web/src/lib/session.ts`). A gestão de Clientes guarda ali também a indicação de troca obrigatória de senha. A troca para cookie seguro continua prevista na spec `integrated-authentication`. A redefinição e a troca de senha já invalidam os tokens antigos do usuário. |
+
+### Limitações conhecidas da gestão de Clientes
+
+| ID | Gravidade | Problema | Origem |
+|---|---|---|---|
+| G-01 | Baixo | A mensalidade da plataforma não tem cobrança automática nem envio de boleto ou Pix. O ADM registra cada pagamento à mão (decisão D-3). | Decisão aprovada |
+| G-02 | Médio | A mensalidade da plataforma só é gerada para o mês atual, no cadastro do Cliente e quando o ADM abre o Portal. Um mês em que o ADM não abriu o Portal, ou em que o Cliente estava inativo, não é gerado depois. Se for preciso cobrar esse mês, não há tela para lançá-lo. | Observado no código (`ClientInvoiceService.EnsureCurrentMonthAsync`) |
+| G-03 | Baixo | A lista de Clientes carrega todos os Clientes com as faturas e aplica busca e filtros na memória da API. Serve para a escala do MVP; com muitos Clientes, a busca e a paginação precisam ir para o banco. | Observado no código (`ClientService.GetListAsync`) |
+| G-04 | Baixo | O limite de alunos é conferido antes de gravar, sem trava. Dois cadastros ou reativações simultâneos do mesmo Cliente no limite podem passar juntos e deixar um Aluno a mais (mesma classe de problema de A-03). | Observado no código (`StudentService`) |
+| G-05 | Baixo | O ADM não opera dados do estúdio (alunos, agenda, horários, mensalidades de alunos). Não existe acesso de suporte aos dados de um Cliente; o ADM só vê as contagens de Alunos ativos (decisão D-1). | Decisão aprovada |
+| G-06 | Baixo | Há um único login por Cliente (decisão D-7). Funcionários do estúdio compartilham o mesmo usuário e aparecem com o mesmo autor na auditoria. | Decisão aprovada |

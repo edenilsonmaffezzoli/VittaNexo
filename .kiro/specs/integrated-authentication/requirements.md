@@ -1,5 +1,7 @@
 # Requirements Document
 
+> **Substituição parcial (07/12/2026):** os Requisitos 1, 13 e 14 desta especificação foram substituídos pela especificação `.kiro/specs/client-management`. Lá ficam o cadastro de contas (o ADM cadastra o Cliente e o Cliente cadastra o Aluno, sempre com senha provisória), a redefinição de senha (o ADM redefine a do Cliente e o Cliente redefine a do Aluno) e a troca obrigatória de senha no primeiro acesso. Os perfis passaram a ser ADM (`Admin`), Cliente (`Client`) e Aluno (`Student`). Os demais requisitos daqui (refresh token, sessões, bloqueio por tentativas, token fora do `localStorage`) continuam valendo e ainda não foram implementados.
+
 > Documento de Requisitos da Autenticação Integrada do VittaNexo, escrito em português do Brasil. Os títulos estruturais em inglês seguem o formato exigido pela ferramenta de especificação. As palavras-chave EARS (WHEN, WHILE, IF, THEN, WHERE, THE, SHALL) permanecem em inglês por convenção do formato.
 
 ## Introduction

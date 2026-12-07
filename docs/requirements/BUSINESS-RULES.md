@@ -84,6 +84,46 @@ Cada pergunta traz uma **sugestão provisória**. Ela só indica um caminho poss
 | RN-40 | O MVP não reproduz aplicativo anterior e usa identidade visual própria. | PROMPT 01 |
 | RN-41 | A fase de requisitos não decide stack tecnológica nem design visual. | Instrução desta fase |
 
+### 2.6 Perfis: ADM, Cliente e Aluno (aprovado)
+
+Aprovado na especificação `.kiro/specs/client-management`. O sistema passa a ter três perfis. Onde houver conflito, esta seção substitui RN-01, RN-03 e RN-04: o papel que era do Administrador passa ao Cliente, e o ADM cuida somente dos Clientes.
+
+- **ADM** (perfil `Admin` na API): dono da plataforma. Cadastra e gerencia os Clientes e acompanha a mensalidade que cada um paga ao VittaNexo.
+- **Cliente** (perfil `Client`): estúdio ou profissional que assina o VittaNexo. Faz o que o Administrador fazia (alunos, agenda, horários, mensalidades dos alunos), vendo somente os próprios dados.
+- **Aluno** (perfil `Student`): pertence a um único Cliente. Agenda aulas e consulta mensalidades.
+
+**Resposta do usuário (aprovada):**
+
+| ID | Decisão |
+|---|---|
+| D-1 | Os dados de cada Cliente ficam separados dos dados dos demais Clientes. O ADM cuida só dos Clientes e não opera alunos, agenda ou mensalidades de alunos. |
+| D-2 | O ADM usa somente o Portal. O Cliente e o Aluno usam o Portal e o App. |
+| D-3 | Cada Cliente tem valor do plano e dia de vencimento. O ADM registra os pagamentos manualmente, sem cobrança automática. |
+| D-4 | Mensalidade da plataforma atrasada apenas sinaliza no Portal do ADM e avisa o Cliente. Não bloqueia o Cliente nem os Alunos. |
+| D-5 | O limite de alunos conta os Alunos ativos. No limite, o Cliente não cadastra nem reativa Alunos. |
+| D-6 | O Cliente digita a senha provisória no cadastro e na redefinição do Aluno. O ADM faz o mesmo com o Cliente. Toda senha provisória exige troca obrigatória de senha no primeiro login. |
+| D-7 | Um login por Cliente no MVP. |
+| D-8 | O usuário `usuarioadm` existente passa a ser o ADM. Os alunos, horários, bloqueios e agendamentos existentes passam a pertencer a um Cliente de demonstração ("Studio Demo"). |
+
+**Regras que decorrem das decisões:**
+
+| Tema | Regra |
+|---|---|
+| Separação dos dados | Cada Aluno, horário liberado, bloqueio, agendamento, série e mensalidade de Aluno pertence a um único Cliente. Pedir um registro de outro Cliente responde "não encontrado" (404). A lotação de um horário conta só os agendamentos do mesmo Cliente. |
+| Acesso por perfil | Só o Cliente opera alunos, agenda, horários, bloqueios e mensalidades de alunos (o Aluno mantém as operações dele). Só o ADM opera Clientes e a mensalidade da plataforma. Fora do próprio perfil, a API responde 403. |
+| Dados do Cliente | Obrigatórios: nome fantasia, responsável, e-mail, limite de alunos (1 a 10000), valor do plano (zero ou mais) e dia de vencimento (1 a 28). Opcionais: razão social, CPF ou CNPJ, telefone, cidade, UF e observações. O nome de usuário é único no sistema. |
+| Plano alterado | Valor do plano e dia de vencimento novos valem só para as mensalidades geradas depois da alteração. |
+| Limite de alunos | Com Alunos ativos iguais ou acima do limite, o cadastro e a reativação de Aluno são recusados com "Limite de alunos do plano atingido". O ADM pode reduzir o limite abaixo dos Alunos ativos: o Portal avisa e pede confirmação, e nenhum Aluno é desativado. |
+| Senha provisória | Definida pelo ADM para o Cliente ou pelo Cliente para o Aluno, no cadastro ou na redefinição. Tem de 6 a 100 caracteres. A redefinição invalida os logins abertos daquele usuário. |
+| Troca obrigatória | Quem entra com senha provisória só consegue trocar a senha. As demais operações respondem 403 `TROCA_DE_SENHA_OBRIGATORIA` até a troca. A tela de troca pede confirmação da senha nova e oferece Sair. |
+| Senha nova | Criada pelo próprio usuário, na troca obrigatória ou em "Alterar senha" no Perfil. Tem de 8 a 100 caracteres, é diferente da atual e exige a senha atual correta. |
+| Mensalidade da plataforma | No máximo uma por Cliente, ano e mês. É gerada para os Clientes ativos no cadastro do Cliente e quando o ADM abre o Portal, vencendo no dia de vencimento do mês. O ADM registra data, valor pago (maior que zero, data até hoje) e forma de pagamento, e pode desfazer o pagamento. |
+| Situação da mensalidade | `Paga` com pagamento registrado. `Atrasada` sem pagamento e com vencimento antes de hoje (America/Sao_Paulo). `Em_Aberto` nos demais casos. Calculada a cada consulta. |
+| Situação financeira do Cliente | `Atrasado` com ao menos uma mensalidade atrasada. `Em_Aberto` sem atraso e com mensalidade em aberto que vence até o fim do mês atual. `Em_Dia` nos demais casos. O Cliente atrasado vê um aviso com mês e valor; os Alunos não veem nada da situação do Cliente. |
+| Cliente inativo | O ADM desativa e reativa o Cliente sem apagar dados. Inativo, o Cliente não entra ("Acesso do cliente desativado. Fale com o suporte do VittaNexo"), os Alunos dele também não ("Acesso desativado. Fale com o seu estúdio") e as requisições já autenticadas respondem 403. A reativação devolve o acesso ao Cliente e aos Alunos ativos. |
+| Auditoria | Ficam registrados cadastro, edição, desativação e reativação de Cliente, registro e desfazer de pagamento da plataforma, e redefinição e troca de senha. Senha e hash nunca entram no registro. |
+| Demonstração | Contas de demonstração: ADM `usuarioadm` / `senhaadm`, Cliente `clientedemo` / `senhacliente` (Studio Demo) e Aluno `usuarioteste` / `senhateste`. Valem só em desenvolvimento e demonstração. Usuários que já existiam antes da mudança não precisam trocar a senha. |
+
 ## 3. Regras derivadas (a confirmar)
 
 Estas regras decorrem diretamente das aprovadas, mas exigem uma interpretação. Cada uma está escrita no `requirements.md` com a marcação `[RD-nn]`.
