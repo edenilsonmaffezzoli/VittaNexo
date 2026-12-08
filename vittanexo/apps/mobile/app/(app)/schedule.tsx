@@ -5,7 +5,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarDays, ChevronRight, History, Plus, Repeat } from 'lucide-react-native';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { api, Scheduling, getErrorMessage } from '../../src/services/api';
-import { AppButton, AppCard, Badge, EmptyState, ErrorMessage, Loading, ScheduleClassSheet } from '../../src/components';
+import { AppButton, AppCard, Badge, EmptyState, ErrorMessage, InlineAlert, Loading, ScheduleClassSheet } from '../../src/components';
+import { CANCEL_BUTTON_HEIGHT, cancelAccessibilityLabel, isCancellable, useCancelScheduling } from '../../src/hooks/useCancelScheduling';
 import { alpha, colors, fonts, radius, shadow, spacing, text } from '../../src/theme';
 import { dateParts, formatDateLong, formatTime, schedulingStatus, toIsoDate } from '../../src/lib/format';
 import { activityLine, professionalLabel } from '../../src/lib/slots';
@@ -19,6 +20,8 @@ export default function ScheduleScreen() {
   const isClient = user?.role === 'Client';
   // Só o Aluno agenda pelo App: o agendamento usa o aluno da sessão.
   const canSelfSchedule = !isClient;
+  // Cancelamento em um toque direto na lista: só para o Aluno.
+  const isStudent = user?.role === 'Student';
 
   const [activeTab, setActiveTab] = useState<TabType>('upcoming');
   const [schedulings, setSchedulings] = useState<Scheduling[]>([]);
@@ -66,6 +69,13 @@ export default function ScheduleScreen() {
   useEffect(() => {
     fetchSchedulings();
   }, [fetchSchedulings]);
+
+  const { cancel: quickCancel, cancellingId, feedback, clearFeedback } = useCancelScheduling(fetchSchedulings);
+
+  const changeTab = (tab: TabType) => {
+    clearFeedback();
+    setActiveTab(tab);
+  };
 
   const retry = () => {
     setError('');
@@ -122,7 +132,7 @@ export default function ScheduleScreen() {
             return (
               <Pressable
                 key={value}
-                onPress={() => setActiveTab(value)}
+                onPress={() => changeTab(value)}
                 accessibilityRole="tab"
                 aria-selected={active}
                 style={[styles.segmentItem, active && styles.segmentItemActive]}
@@ -139,6 +149,8 @@ export default function ScheduleScreen() {
         contentContainerStyle={styles.contentContainer}
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.brand.teal} colors={[colors.brand.teal]} />}
       >
+        {feedback && <InlineAlert tone={feedback.tone} message={feedback.message} />}
+
         {filteredSchedulings.length === 0 ? (
           <AppCard>
             <EmptyState
@@ -160,18 +172,20 @@ export default function ScheduleScreen() {
             const parts = dateParts(scheduling.scheduledDate);
             const status = schedulingStatus(scheduling.status);
             const cancelled = scheduling.status === 'Cancelled';
+            const showCancel = isStudent && activeTab === 'upcoming' && isCancellable(scheduling);
             return (
-              <Pressable
-                key={scheduling.id}
-                onPress={() => {
-                  setSelectedScheduling(scheduling);
-                  setShowModal(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`${formatDateLong(scheduling.scheduledDate)}, ${formatTime(scheduling.startTime)}, ${status.label}`}
-                style={({ pressed }) => [pressed && styles.pressed]}
-              >
-                <AppCard style={styles.row}>
+              // O botão "Cancelar" fica fora da área tocável que abre os detalhes (sem Pressable aninhado),
+              // assim o toque nele nunca abre o modal, inclusive no navegador.
+              <AppCard key={scheduling.id} padded={false} style={styles.item}>
+                <Pressable
+                  onPress={() => {
+                    setSelectedScheduling(scheduling);
+                    setShowModal(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${formatDateLong(scheduling.scheduledDate)}, ${formatTime(scheduling.startTime)}, ${status.label}`}
+                  style={({ pressed }) => [styles.row, showCancel && styles.rowWithAction, pressed && styles.pressed]}
+                >
                   <View style={[styles.dateBlock, cancelled && styles.dateBlockMuted]}>
                     <Text style={styles.dateWeekday}>{parts.weekday}</Text>
                     <Text style={styles.dateDay}>{parts.day}</Text>
@@ -193,8 +207,22 @@ export default function ScheduleScreen() {
                     <Badge label={status.label} tone={status.tone} style={styles.rowBadge} />
                   </View>
                   <ChevronRight size={18} color={colors.text.secondary} strokeWidth={1.75} />
-                </AppCard>
-              </Pressable>
+                </Pressable>
+                {showCancel && (
+                  <View style={styles.rowActions}>
+                    <AppButton
+                      title="Cancelar"
+                      variant="danger"
+                      size="small"
+                      onPress={() => quickCancel(scheduling)}
+                      loading={cancellingId === scheduling.id}
+                      disabled={cancellingId !== null}
+                      accessibilityLabel={cancelAccessibilityLabel(scheduling)}
+                      style={styles.cancelButton}
+                    />
+                  </View>
+                )}
+              </AppCard>
             );
           })
         )}
@@ -302,11 +330,27 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.85,
   },
+  item: {
+    marginBottom: spacing[3],
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[4],
-    marginBottom: spacing[3],
+    padding: spacing[5],
+    borderRadius: radius.lg,
+  },
+  rowWithAction: {
+    paddingBottom: spacing[3],
+  },
+  rowActions: {
+    // Alinhado ao texto da aula: padding do cartão + bloco da data (56) + espaço.
+    paddingLeft: spacing[5] + 56 + spacing[4],
+    paddingRight: spacing[5],
+    paddingBottom: spacing[5],
+  },
+  cancelButton: {
+    height: CANCEL_BUTTON_HEIGHT,
   },
   dateBlock: {
     width: 56,

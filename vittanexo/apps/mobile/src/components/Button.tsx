@@ -16,6 +16,8 @@ interface AppButtonProps {
   fullWidth?: boolean;
   icon?: LucideIcon;
   style?: ViewStyle;
+  /** Rótulo lido pelo leitor de tela quando o título sozinho não basta. Padrão: o título. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
 }
 
@@ -41,6 +43,7 @@ export function AppButton({
   fullWidth = false,
   icon: Icon,
   style,
+  accessibilityLabel,
   accessibilityHint,
 }: AppButtonProps) {
   const p = palette[resolve(variant)];
@@ -50,7 +53,7 @@ export function AppButton({
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       hitSlop={size === 'small' ? 4 : 0}

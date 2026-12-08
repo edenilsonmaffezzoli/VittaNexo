@@ -20,6 +20,7 @@ import { alpha, colors, fonts, radius, spacing, text } from '../../src/theme';
 import { dateParts, formatDateLong, formatTime, initials, schedulingStatus, toIsoDate } from '../../src/lib/format';
 import { NEW_SCHEDULING_ROUTE } from '../../src/lib/routes';
 import { NO_ENROLLMENT_MESSAGE, activityLine } from '../../src/lib/slots';
+import { CANCEL_BUTTON_HEIGHT, cancelAccessibilityLabel, isCancellable, useCancelScheduling } from '../../src/hooks/useCancelScheduling';
 
 // Quantidade de aulas listadas no Início. A lista completa fica na Agenda.
 const MAX_ITEMS = 5;
@@ -171,6 +172,9 @@ function StudentHome() {
     fetchData();
   }, [fetchData]);
 
+  // Depois de cancelar, recarrega a lista e os cartões de frequência (GET /api/activities/mine).
+  const { cancel, cancellingId, feedback } = useCancelScheduling(fetchData);
+
   const retry = () => {
     setError('');
     fetchData();
@@ -230,6 +234,8 @@ function StudentHome() {
             <CalendarDays size={18} color={colors.text.secondary} strokeWidth={1.75} />
           </View>
 
+          {feedback && <InlineAlert tone={feedback.tone} message={feedback.message} style={styles.listAlert} />}
+
           {upcoming.length === 0 ? (
             <View style={styles.noClass}>
               <CalendarDays size={20} color={colors.brand.teal} strokeWidth={1.75} />
@@ -239,31 +245,48 @@ function StudentHome() {
             upcoming.slice(0, MAX_ITEMS).map((s, i) => {
               const parts = dateParts(s.scheduledDate);
               const status = schedulingStatus(s.status);
+              const showCancel = user?.role === 'Student' && isCancellable(s);
               return (
-                <Pressable
-                  key={s.id}
-                  onPress={() => router.push('/(app)/schedule')}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${formatDateLong(s.scheduledDate)}, ${formatTime(s.startTime)}`}
-                  style={({ pressed }) => [styles.classRow, i > 0 && styles.classRowBorder, pressed && styles.pressed]}
-                >
-                  <View style={[styles.dateBlock, i > 0 && styles.dateBlockLight]}>
-                    <Text style={[styles.dateWeekday, i > 0 && styles.dateTextDark]}>{parts.weekday}</Text>
-                    <Text style={[styles.dateDay, i > 0 && styles.dateDayDark]}>{parts.day}</Text>
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={text.bodyStrong} numberOfLines={1}>
-                      {formatDateLong(s.scheduledDate)}
-                    </Text>
-                    <Text style={[text.bodySm, styles.time]}>
-                      {formatTime(s.startTime)} – {formatTime(s.endTime)}
-                    </Text>
-                    <Text style={text.caption} numberOfLines={2}>
-                      {activityLine(s)}
-                    </Text>
-                  </View>
-                  <Badge label={status.label} tone={status.tone} />
-                </Pressable>
+                // O botão "Cancelar" fica fora da área tocável que abre a Agenda (sem Pressable aninhado).
+                <View key={s.id} style={i > 0 && styles.classRowBorder}>
+                  <Pressable
+                    onPress={() => router.push('/(app)/schedule')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${formatDateLong(s.scheduledDate)}, ${formatTime(s.startTime)}`}
+                    style={({ pressed }) => [styles.classRow, showCancel && styles.classRowWithAction, pressed && styles.pressed]}
+                  >
+                    <View style={[styles.dateBlock, i > 0 && styles.dateBlockLight]}>
+                      <Text style={[styles.dateWeekday, i > 0 && styles.dateTextDark]}>{parts.weekday}</Text>
+                      <Text style={[styles.dateDay, i > 0 && styles.dateDayDark]}>{parts.day}</Text>
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={text.bodyStrong} numberOfLines={1}>
+                        {formatDateLong(s.scheduledDate)}
+                      </Text>
+                      <Text style={[text.bodySm, styles.time]}>
+                        {formatTime(s.startTime)} – {formatTime(s.endTime)}
+                      </Text>
+                      <Text style={text.caption} numberOfLines={2}>
+                        {activityLine(s)}
+                      </Text>
+                    </View>
+                    <Badge label={status.label} tone={status.tone} />
+                  </Pressable>
+                  {showCancel && (
+                    <View style={styles.classActions}>
+                      <AppButton
+                        title="Cancelar"
+                        variant="danger"
+                        size="small"
+                        onPress={() => cancel(s)}
+                        loading={cancellingId === s.id}
+                        disabled={cancellingId !== null}
+                        accessibilityLabel={cancelAccessibilityLabel(s)}
+                        style={styles.cancelButton}
+                      />
+                    </View>
+                  )}
+                </View>
               );
             })
           )}
@@ -420,6 +443,22 @@ const styles = StyleSheet.create({
   classRowBorder: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border.subtle,
+  },
+  classRowWithAction: {
+    paddingBottom: spacing[2],
+  },
+  classActions: {
+    // Alinhado ao texto da aula: padding da linha + bloco da data (52) + espaço.
+    paddingLeft: spacing[5] + 52 + spacing[3],
+    paddingRight: spacing[5],
+    paddingBottom: spacing[3],
+  },
+  cancelButton: {
+    height: CANCEL_BUTTON_HEIGHT,
+  },
+  listAlert: {
+    marginHorizontal: spacing[5],
+    marginBottom: spacing[3],
   },
   pressed: {
     backgroundColor: colors.surface.default,
