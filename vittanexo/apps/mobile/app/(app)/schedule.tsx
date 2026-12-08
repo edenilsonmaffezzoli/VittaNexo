@@ -8,6 +8,7 @@ import { api, Scheduling, getErrorMessage } from '../../src/services/api';
 import { AppButton, AppCard, Badge, EmptyState, ErrorMessage, Loading, ScheduleClassSheet } from '../../src/components';
 import { alpha, colors, fonts, radius, shadow, spacing, text } from '../../src/theme';
 import { dateParts, formatDateLong, formatTime, schedulingStatus, toIsoDate } from '../../src/lib/format';
+import { activityLine, professionalLabel } from '../../src/lib/slots';
 
 type TabType = 'upcoming' | 'past';
 
@@ -123,7 +124,7 @@ export default function ScheduleScreen() {
                 key={value}
                 onPress={() => setActiveTab(value)}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
+                aria-selected={active}
                 style={[styles.segmentItem, active && styles.segmentItemActive]}
               >
                 <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{label}</Text>
@@ -185,6 +186,10 @@ export default function ScheduleScreen() {
                       </Text>
                       {scheduling.type === 'Recurring' && <Repeat size={13} color={colors.text.link} strokeWidth={1.75} />}
                     </View>
+                    {/* Duas linhas: o nome do Responsável não pode sumir com nomes longos (9.3). */}
+                    <Text style={[text.caption, styles.rowActivity]} numberOfLines={2}>
+                      {activityLine(scheduling)}
+                    </Text>
                     <Badge label={status.label} tone={status.tone} style={styles.rowBadge} />
                   </View>
                   <ChevronRight size={18} color={colors.text.secondary} strokeWidth={1.75} />
@@ -223,6 +228,8 @@ export default function ScheduleScreen() {
                 {[
                   ['Data', formatDateLong(selectedScheduling.scheduledDate)],
                   ['Horário', `${formatTime(selectedScheduling.startTime)} – ${formatTime(selectedScheduling.endTime)}`],
+                  ['Atividade', selectedScheduling.activityName],
+                  ['Responsável', professionalLabel(selectedScheduling.professionalName)],
                   ...(isClient && selectedScheduling.studentName ? [['Aluno', selectedScheduling.studentName]] : []),
                 ].map(([label, value]) => (
                   <View key={label} style={styles.detailRow}>
@@ -335,6 +342,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
+    marginTop: 2,
+  },
+  rowActivity: {
     marginTop: 2,
   },
   rowBadge: {

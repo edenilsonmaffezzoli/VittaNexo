@@ -29,11 +29,21 @@ export function addMinutes(hhmm: string, minutes: number): string {
   return fromMinutes(Math.min(toMinutes(hhmm) + minutes, 23 * 60 + 59));
 }
 
-/** Sugestão para um novo horário: a próxima hora cheia, com 60 minutos. */
-export function suggestedTimes(now: Date = new Date()): { start: string; end: string } {
+/** Sugestão para um novo horário: a próxima hora cheia, com a duração padrão da atividade. */
+export function suggestedTimes(now: Date = new Date(), durationMinutes = 60): { start: string; end: string } {
   const start = `${pad(Math.min(now.getHours() + 1, 23))}:00`;
-  return { start, end: addMinutes(start, 60) };
+  return { start, end: addMinutes(start, durationMinutes) };
 }
+
+/** Mensagem do aluno sem nenhuma Matrícula em atividade ativa (critérios 7.12 e 7.13). */
+export const NO_ENROLLMENT_MESSAGE = 'Você ainda não está matriculado em nenhuma atividade. Fale com o seu estúdio.';
+
+/** Nome do Responsável, ou "A definir" quando o horário ou a aula não tem. */
+export const professionalLabel = (name?: string | null) => name || 'A definir';
+
+/** "Pilates · com Ana" ou "Pilates · A definir", para a agenda. */
+export const activityLine = (item: { activityName?: string | null; professionalName?: string | null }) =>
+  `${item.activityName || 'Atividade'} · ${item.professionalName ? `com ${item.professionalName}` : 'A definir'}`;
 
 export const slotRange = (slot: { startTime: string; endTime: string }) =>
   `${formatTime(slot.startTime)}–${formatTime(slot.endTime)}`;
@@ -76,14 +86,14 @@ export function editWarnings(
   return warnings;
 }
 
-/** Aviso antes de baixar a lotação padrão abaixo da ocupação de horários que dependem dela. */
-export function defaultCapacityWarnings(slots: AvailableSlot[], nextDefault: number): string[] {
-  const affected = slots.filter((s) => s.capacity === null && s.maxOccupancy > nextDefault);
-  if (affected.length === 0) return [];
-  const list = affected.map((s) => `${weekdayLabel(s.dayOfWeek)} ${slotRange(s)}`).join(', ');
+/** Aviso antes de trocar o Responsável de um horário com aulas marcadas de hoje em diante. */
+export function professionalChangeWarning(affected: number, nextName?: string | null): string[] {
+  if (affected <= 0) return [];
+  const who = nextName ? `para ${nextName}` : 'para "A definir"';
   return [
-    `${affected.length === 1 ? 'Um horário sem lotação própria já tem' : `${affected.length} horários sem lotação própria já têm`} ` +
-      `dia com mais alunos que ${nextDefault}: ${list}. Os agendamentos marcados continuam; novos ficam bloqueados até abrir vaga.`,
+    affected === 1
+      ? `1 aula marcada de hoje em diante passa ${who}.`
+      : `${affected} aulas marcadas de hoje em diante passam ${who}.`,
   ];
 }
 

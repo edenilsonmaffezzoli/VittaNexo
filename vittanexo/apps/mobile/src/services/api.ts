@@ -90,6 +90,11 @@ export interface Scheduling {
   id: string;
   studentId: string;
   studentName: string;
+  activityId: string;
+  activityName: string;
+  /** Responsável gravado na aula; null quando "A definir". */
+  professionalId?: string | null;
+  professionalName?: string | null;
   scheduledDate: string;
   startTime: string;
   endTime: string;
@@ -140,6 +145,7 @@ export interface ClientAccount {
 
 export interface CreateSchedulingRequest {
   studentId: string;
+  activityId: string;
   scheduledDate: string;
   startTime: string;
   durationInMinutes: number;
@@ -165,30 +171,69 @@ export interface RegisterPaymentRequest {
   observation?: string;
 }
 
+/** Atividade do estúdio (GET /api/activities). O cadastro fica no portal. */
+export interface Activity {
+  id: string;
+  name: string;
+  description?: string | null;
+  defaultDurationMinutes: number;
+  defaultCapacity: number;
+  defaultProfessionalId: string | null;
+  defaultProfessionalName: string | null;
+  isActive: boolean;
+}
+
+/** Profissional do estúdio (GET /api/professionals). Sem login. */
+export interface Professional {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+/** Matrícula do aluno numa atividade ativa, com o uso na semana (GET /api/activities/mine). */
+export interface MyActivity {
+  activityId: string;
+  activityName: string;
+  description?: string | null;
+  defaultDurationMinutes: number;
+  weeklyFrequency: number;
+  usedThisWeek: number;
+  remainingThisWeek: number;
+}
+
 /** Horário liberado da grade semanal, com a ocupação de hoje em diante. */
 export interface AvailableSlot {
   id: string;
+  activityId: string;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
-  /** Lotação própria; null quando usa a padrão. */
+  /** Lotação própria; null quando usa a padrão da atividade. */
   capacity: number | null;
   effectiveCapacity: number;
+  /** Responsável próprio; null quando usa o padrão da atividade. */
+  professionalId: string | null;
+  effectiveProfessionalId: string | null;
+  /** Nome do Responsável efetivo; null quando "A definir". */
+  professionalName: string | null;
   futureBookings: number;
   maxOccupancy: number;
   overCapacityDays: number;
 }
 
+/** Grade de uma atividade (GET /api/availableslots?activityId=). */
 export interface AvailableSlotGrid {
-  defaultCapacity: number;
+  activity: Activity;
   slots: AvailableSlot[];
 }
 
 export interface SaveAvailableSlotRequest {
+  activityId: string;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
   capacity: number | null;
+  professionalId: string | null;
 }
 
 /** Horário de uma data, como o aluno vê ao agendar. */
@@ -203,6 +248,9 @@ export interface DaySlot {
   isBlocked: boolean;
   bookedByMe: boolean;
   available: boolean;
+  professionalId: string | null;
+  /** Nome do Responsável; null quando "A definir". */
+  professionalName: string | null;
 }
 
 export interface ApiError {

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Modal, Portal } from 'react-native-paper';
-import { Clock } from 'lucide-react-native';
-import { api, DaySlot, getErrorMessage } from '../services/api';
+import { Clock, UserRound } from 'lucide-react-native';
+import { api, DaySlot, MyActivity, getErrorMessage } from '../services/api';
 import { AppButton } from './Button';
 import { InlineAlert } from './Alert';
 import { alpha, colors, fonts, radius, spacing, text } from '../theme';
-import { daySlotStatus, slotDuration, slotRange } from '../lib/slots';
+import { NO_ENROLLMENT_MESSAGE, daySlotStatus, professionalLabel, slotDuration, slotRange } from '../lib/slots';
 
 const DAYS_AHEAD = 14;
 
@@ -21,14 +21,17 @@ interface ScheduleClassSheetProps {
 }
 
 /**
- * Agendamento de uma aula avulsa em um dos horários liberados do dia. Regras de frequência,
- * lotação, bloqueio e pendência são validadas pela API; a tela só mostra a resposta.
+ * Agendamento de uma aula avulsa: primeiro a atividade, depois o dia e um dos horários liberados
+ * dessa atividade. Matrícula, limite semanal, lotação, bloqueio e pendência são validados pela API;
+ * a tela só mostra a resposta.
  */
 export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled }: ScheduleClassSheetProps) {
   // Próximos 14 dias a partir de hoje (recalculado a cada abertura).
   const base = new Date();
   const days = Array.from({ length: DAYS_AHEAD }, (_, i) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + i));
 
+  const [activities, setActivities] = useState<MyActivity[] | null>(null);
+  const [activityId, setActivityId] = useState<string | null>(null);
   const [date, setDate] = useState(() => toIsoDate(new Date()));
   const [slots, setSlots] = useState<DaySlot[]>([]);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
@@ -39,13 +42,42 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
   // Muda para recarregar os horários do mesmo dia (por exemplo, depois de uma recusa da API).
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Atividades com Matrícula e o uso na semana, a cada abertura.
   useEffect(() => {
-    if (!(visible)) return;
+    if (!visible) return;
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados ao abrir e ao trocar o dia
+    api
+      .get<MyActivity[]>('/api/activities/mine')
+      .then((response) => {
+        if (cancelled) return;
+        setActivities(response.data);
+        // Com uma Matrícula só, ela já vem escolhida.
+        setActivityId((current) =>
+          current && response.data.some((a) => a.activityId === current)
+            ? current
+            : response.data.length === 1
+              ? response.data[0].activityId
+              : null,
+        );
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setActivities([]);
+        setError(getErrorMessage(err, 'Não foi possível carregar as suas atividades.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, reloadKey]);
+
+  // Horários do dia da atividade escolhida.
+  useEffect(() => {
+    if (!visible || !activityId) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados ao abrir e ao trocar a atividade ou o dia
     setIsLoadingSlots(true);
     api
-      .get<DaySlot[]>('/api/availableslots/day', { params: { date } })
+      .get<DaySlot[]>('/api/availableslots/day', { params: { date, activityId } })
       .then((response) => {
         if (!cancelled) setSlots(response.data);
       })
@@ -57,16 +89,18 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
       .finally(() => {
         if (!cancelled) setIsLoadingSlots(false);
       });
-    // Resposta de um dia anterior que chegue depois da troca de dia é descartada.
+    // Resposta de um dia ou atividade anterior que chegue depois da troca é descartada.
     return () => {
       cancelled = true;
     };
-  }, [visible, date, reloadKey]);
+  }, [visible, activityId, date, reloadKey]);
 
   const selected = slots.find((s) => s.id === selectedId) ?? null;
 
   // O formulário volta ao estado inicial ao fechar, para abrir sempre limpo.
   const reset = () => {
+    setActivities(null);
+    setActivityId(null);
     setDate(toIsoDate(new Date()));
     setSelectedId(null);
     setSlots([]);
@@ -78,10 +112,21 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
     onDismiss();
   };
 
+  const chooseActivity = (id: string) => {
+    if (id === activityId) return;
+    setActivityId(id);
+    setSlots([]);
+    setSelectedId(null);
+    setError('');
+  };
 
   const handleSubmit = async () => {
     if (!studentId) {
       setError('Aluno não identificado. Entre novamente.');
+      return;
+    }
+    if (!activityId) {
+      setError('Escolha a atividade.');
       return;
     }
     if (!selected) {
@@ -93,6 +138,7 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
     try {
       await api.post('/api/schedulings', {
         studentId,
+        activityId,
         scheduledDate: date,
         startTime: selected.startTime,
         durationInMinutes: slotDuration(selected),
@@ -107,76 +153,134 @@ export function ScheduleClassSheet({ visible, studentId, onDismiss, onScheduled 
     }
   };
 
+  const noEnrollment = activities !== null && activities.length === 0 && !error;
+
   return (
     <Portal>
       <Modal visible={visible} onDismiss={isSaving ? undefined : close} contentContainerStyle={styles.sheet}>
-        <View style={styles.handle} />
-        <Text style={text.heading}>Agendar aula</Text>
-        <Text style={[text.bodySm, styles.subtitle]}>Escolha o dia e um dos horários liberados.</Text>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <View style={styles.handle} />
+          <Text style={text.heading}>Agendar aula</Text>
 
-        <Text style={[text.label, styles.label]}>Dia</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
-          {days.map((d) => {
-            const iso = toIsoDate(d);
-            const active = iso === date;
-            const weekday = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').toUpperCase();
-            return (
-              <Pressable
-                key={iso}
-                onPress={() => {
-                  setDate(iso);
-                  setSelectedId(null);
-                  setError('');
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
-                style={[styles.day, active && styles.dayActive]}
-              >
-                <Text style={[styles.dayWeek, active && styles.dayTextActive]}>{weekday}</Text>
-                <Text style={[styles.dayNumber, active && styles.dayTextActive]}>{pad(d.getDate())}</Text>
-              </Pressable>
-            );
-          })}
+          {activities === null ? (
+            <ActivityIndicator color={colors.brand.teal} style={styles.loading} accessibilityLabel="Carregando atividades" />
+          ) : noEnrollment ? (
+            <InlineAlert tone="info" message={NO_ENROLLMENT_MESSAGE} style={styles.noEnrollment} />
+          ) : (
+            <>
+              <Text style={[text.bodySm, styles.subtitle]}>Escolha a atividade, o dia e um dos horários liberados.</Text>
+
+              <Text style={[text.label, styles.label]}>Atividade</Text>
+              <View style={styles.activities} accessibilityRole="radiogroup" accessibilityLabel="Atividade">
+                {activities.map((a) => {
+                  const active = a.activityId === activityId;
+                  return (
+                    <Pressable
+                      key={a.activityId}
+                      onPress={() => chooseActivity(a.activityId)}
+                      accessibilityRole="radio"
+                      aria-checked={active}
+                      accessibilityLabel={`${a.activityName}, ${a.usedThisWeek} de ${a.weeklyFrequency} nesta semana`}
+                      style={[styles.activity, active && styles.activityActive]}
+                    >
+                      <Text style={[styles.activityName, active && styles.textInverse]} numberOfLines={1}>
+                        {a.activityName}
+                      </Text>
+                      <Text style={[text.caption, active && styles.textInverseMuted]}>
+                        {a.usedThisWeek} de {a.weeklyFrequency} nesta semana
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {activityId && (
+                <>
+                  <Text style={[text.label, styles.labelTight]}>Dia</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
+                    {days.map((d) => {
+                      const iso = toIsoDate(d);
+                      const active = iso === date;
+                      const weekday = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').toUpperCase();
+                      return (
+                        <Pressable
+                          key={iso}
+                          onPress={() => {
+                            setDate(iso);
+                            setSelectedId(null);
+                            setError('');
+                          }}
+                          accessibilityRole="button"
+                          aria-selected={active}
+                          accessibilityLabel={d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                          style={[styles.day, active && styles.dayActive]}
+                        >
+                          <Text style={[styles.dayWeek, active && styles.textInverse]}>{weekday}</Text>
+                          <Text style={[styles.dayNumber, active && styles.textInverse]}>{pad(d.getDate())}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <Text style={[text.label, styles.labelTight]}>Horário</Text>
+                  {isLoadingSlots ? (
+                    <ActivityIndicator color={colors.brand.teal} style={styles.loading} accessibilityLabel="Carregando horários" />
+                  ) : slots.length === 0 ? (
+                    <Text style={[text.bodySm, styles.empty]}>Nenhum horário liberado neste dia. Escolha outra data.</Text>
+                  ) : (
+                    <View style={styles.slots}>
+                      {slots.map((slot) => {
+                        const active = slot.id === selectedId;
+                        const responsible = professionalLabel(slot.professionalName);
+                        return (
+                          <Pressable
+                            key={slot.id}
+                            disabled={!slot.available}
+                            onPress={() => {
+                              setSelectedId(slot.id);
+                              setError('');
+                            }}
+                            accessibilityRole="radio"
+                            aria-checked={active}
+                            aria-disabled={!slot.available}
+                            accessibilityLabel={`${slotRange(slot)}, ${slot.professionalName ? `com ${responsible}` : responsible}, ${daySlotStatus(slot)}`}
+                            style={[styles.slot, active && styles.slotActive, !slot.available && styles.slotDisabled]}
+                          >
+                            <View style={styles.slotTime}>
+                              <Clock size={14} color={colors.text.secondary} strokeWidth={1.75} />
+                              <Text style={styles.slotRange}>{slotRange(slot)}</Text>
+                            </View>
+                            <View style={styles.slotTime}>
+                              <UserRound size={12} color={colors.text.secondary} strokeWidth={1.75} />
+                              <Text style={[text.caption, styles.slotResponsible]} numberOfLines={2}>
+                                {responsible}
+                              </Text>
+                            </View>
+                            <Text style={[text.caption, slot.available && styles.slotFree]}>{daySlotStatus(slot)}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {error ? <InlineAlert tone="error" message={error} style={styles.error} /> : null}
+
+          {!noEnrollment && activities !== null && (
+            <AppButton title="Agendar" onPress={handleSubmit} loading={isSaving} disabled={!selected} fullWidth size="large" />
+          )}
+          <AppButton
+            title={noEnrollment ? 'Fechar' : 'Cancelar'}
+            variant="tertiary"
+            onPress={close}
+            disabled={isSaving}
+            fullWidth
+            style={styles.cancel}
+          />
         </ScrollView>
-
-        <Text style={[text.label, styles.labelTight]}>Horário</Text>
-        {isLoadingSlots ? (
-          <ActivityIndicator color={colors.brand.teal} style={styles.loading} accessibilityLabel="Carregando horários" />
-        ) : slots.length === 0 ? (
-          <Text style={[text.bodySm, styles.empty]}>Nenhum horário liberado neste dia. Escolha outra data.</Text>
-        ) : (
-          <View style={styles.slots}>
-            {slots.map((slot) => {
-              const active = slot.id === selectedId;
-              return (
-                <Pressable
-                  key={slot.id}
-                  disabled={!slot.available}
-                  onPress={() => {
-                    setSelectedId(slot.id);
-                    setError('');
-                  }}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active, disabled: !slot.available }}
-                  accessibilityLabel={`${slotRange(slot)}, ${daySlotStatus(slot)}`}
-                  style={[styles.slot, active && styles.slotActive, !slot.available && styles.slotDisabled]}
-                >
-                  <View style={styles.slotTime}>
-                    <Clock size={14} color={colors.text.secondary} strokeWidth={1.75} />
-                    <Text style={styles.slotRange}>{slotRange(slot)}</Text>
-                  </View>
-                  <Text style={[text.caption, slot.available && styles.slotFree]}>{daySlotStatus(slot)}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-
-        {error ? <InlineAlert tone="error" message={error} /> : null}
-
-        <AppButton title="Agendar" onPress={handleSubmit} loading={isSaving} disabled={!selected} fullWidth size="large" />
-        <AppButton title="Cancelar" variant="tertiary" onPress={close} disabled={isSaving} fullWidth style={styles.cancel} />
       </Modal>
     </Portal>
   );
@@ -188,6 +292,7 @@ const styles = StyleSheet.create({
     padding: spacing[6],
     margin: spacing[4],
     borderRadius: radius.lg,
+    maxHeight: '90%',
   },
   handle: {
     alignSelf: 'center',
@@ -200,9 +305,47 @@ const styles = StyleSheet.create({
   subtitle: {
     marginTop: spacing[1],
   },
+  noEnrollment: {
+    marginTop: spacing[4],
+    marginBottom: spacing[2],
+  },
   label: {
     marginTop: spacing[5],
     marginBottom: spacing[2],
+  },
+  activities: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing[2],
+    marginBottom: spacing[4],
+  },
+  activity: {
+    minWidth: '48%',
+    flexGrow: 1,
+    minHeight: 56,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border.subtle,
+    backgroundColor: colors.surface.raised,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    justifyContent: 'center',
+    gap: 2,
+  },
+  activityActive: {
+    backgroundColor: colors.brand.ink,
+    borderColor: colors.brand.ink,
+  },
+  activityName: {
+    fontFamily: fonts.semibold,
+    fontSize: 15,
+    color: colors.text.primary,
+  },
+  textInverse: {
+    color: colors.text.inverse,
+  },
+  textInverseMuted: {
+    color: alpha('#FFFFFF', 0.75),
   },
   days: {
     gap: spacing[2],
@@ -234,9 +377,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text.primary,
   },
-  dayTextActive: {
-    color: colors.text.inverse,
-  },
   cancel: {
     marginTop: spacing[2],
   },
@@ -249,6 +389,9 @@ const styles = StyleSheet.create({
   empty: {
     marginBottom: spacing[4],
   },
+  error: {
+    marginBottom: spacing[4],
+  },
   slots: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -257,7 +400,7 @@ const styles = StyleSheet.create({
   },
   slot: {
     width: '48%',
-    minHeight: 56,
+    minHeight: 72,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border.subtle,
@@ -289,5 +432,7 @@ const styles = StyleSheet.create({
   slotFree: {
     color: colors.state.success,
   },
+  slotResponsible: {
+    flexShrink: 1,
+  },
 });
-

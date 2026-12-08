@@ -15,6 +15,7 @@ type PassThroughInputProps = Pick<
   | 'returnKeyType'
   | 'onSubmitEditing'
   | 'maxLength'
+  | 'placeholder'
   | 'accessibilityLabel'
 >;
 

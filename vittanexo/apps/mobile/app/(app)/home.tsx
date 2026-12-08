@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { CalendarClock, CalendarDays, CalendarPlus, Users } from 'lucide-react-native';
 import { useAuth } from '../../src/contexts/AuthContext';
-import { api, ClientAccount, Student, Scheduling, getErrorMessage } from '../../src/services/api';
+import { api, ClientAccount, MyActivity, Student, Scheduling, getErrorMessage } from '../../src/services/api';
 import {
   AppButton,
   AppCard,
@@ -19,6 +19,7 @@ import {
 import { alpha, colors, fonts, radius, spacing, text } from '../../src/theme';
 import { dateParts, formatDateLong, formatTime, initials, schedulingStatus, toIsoDate } from '../../src/lib/format';
 import { NEW_SCHEDULING_ROUTE } from '../../src/lib/routes';
+import { NO_ENROLLMENT_MESSAGE, activityLine } from '../../src/lib/slots';
 
 // Quantidade de aulas listadas no Início. A lista completa fica na Agenda.
 const MAX_ITEMS = 5;
@@ -134,6 +135,7 @@ function StudentHome() {
   const { user } = useAuth();
 
   const [student, setStudent] = useState<Student | null>(null);
+  const [enrollments, setEnrollments] = useState<MyActivity[]>([]);
   const [upcoming, setUpcoming] = useState<Scheduling[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -141,9 +143,13 @@ function StudentHome() {
 
   const fetchData = useCallback(async () => {
     try {
-      // Buscar dados do aluno
-      const studentResponse = await api.get('/api/students/me');
+      // Dados do aluno e uso de cada Matrícula na semana
+      const [studentResponse, enrollmentsResponse] = await Promise.all([
+        api.get<Student>('/api/students/me'),
+        api.get<MyActivity[]>('/api/activities/mine'),
+      ]);
       setStudent(studentResponse.data);
+      setEnrollments(enrollmentsResponse.data);
 
       // Buscar próximas aulas
       const today = toIsoDate();
@@ -184,10 +190,6 @@ function StudentHome() {
   }
 
   const isOverdue = student?.paymentStatus === 'Acesso com pendência';
-  const used = student?.usedClassesThisWeek || 0;
-  const remaining = student?.remainingClassesThisWeek || 0;
-  const total = student?.weeklyFrequency || 0;
-  const progress = total > 0 ? Math.min(1, Math.max(0, used / total)) : 0;
   const name = student?.name || user?.username || '';
 
   return (
@@ -256,6 +258,9 @@ function StudentHome() {
                     <Text style={[text.bodySm, styles.time]}>
                       {formatTime(s.startTime)} – {formatTime(s.endTime)}
                     </Text>
+                    <Text style={text.caption} numberOfLines={2}>
+                      {activityLine(s)}
+                    </Text>
                   </View>
                   <Badge label={status.label} tone={status.tone} />
                 </Pressable>
@@ -267,35 +272,44 @@ function StudentHome() {
             <AppButton title="Ver agenda" variant="secondary" size="small" onPress={() => router.push('/(app)/schedule')} />
           </View>
         </AppCard>
-        {/* Frequência semanal */}
-        <AppCard>
-          <View style={styles.cardHeader}>
-            <Text style={text.heading}>Aulas nesta semana</Text>
-            <Text style={text.bodySm}>
-              <Text style={styles.usedNumber}>{used}</Text> / {total}
-            </Text>
-          </View>
-          <View
-            style={styles.track}
-            accessibilityRole="progressbar"
-            accessibilityLabel="Aulas utilizadas na semana"
-            accessibilityValue={{ min: 0, max: total, now: used }}
-          >
-            <View style={[styles.bar, { width: `${progress * 100}%` }]} />
-          </View>
-          <View style={styles.freqRow}>
-            {[
-              ['Utilizadas', used],
-              ['Restantes', remaining],
-              ['Total', total],
-            ].map(([label, value]) => (
-              <View key={label} style={styles.freqItem}>
-                <Text style={styles.freqValue}>{value}</Text>
-                <Text style={text.caption}>{label}</Text>
-              </View>
-            ))}
-          </View>
-        </AppCard>
+        {/* Frequência semanal: um cartão por Matrícula em atividade ativa */}
+        {enrollments.length === 0 ? (
+          <InlineAlert tone="info" message={NO_ENROLLMENT_MESSAGE} />
+        ) : (
+          enrollments.map((e) => {
+            const progress = e.weeklyFrequency > 0 ? Math.min(1, Math.max(0, e.usedThisWeek / e.weeklyFrequency)) : 0;
+            return (
+              <AppCard key={e.activityId}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.flex}>
+                    <Text style={text.heading} numberOfLines={1}>
+                      {e.activityName}
+                    </Text>
+                    <Text style={text.caption}>Aulas nesta semana</Text>
+                  </View>
+                  <Text style={text.bodySm}>
+                    <Text style={styles.usedNumber}>{e.usedThisWeek}</Text> / {e.weeklyFrequency}
+                  </Text>
+                </View>
+                <View
+                  style={styles.track}
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={`Aulas de ${e.activityName} utilizadas na semana`}
+                  accessibilityValue={{ min: 0, max: e.weeklyFrequency, now: e.usedThisWeek }}
+                >
+                  <View style={[styles.bar, { width: `${progress * 100}%` }]} />
+                </View>
+                <Text style={[text.bodySm, styles.remaining]}>
+                  {e.remainingThisWeek === 0
+                    ? 'Limite da semana atingido'
+                    : e.remainingThisWeek === 1
+                      ? '1 aula restante nesta semana'
+                      : `${e.remainingThisWeek} aulas restantes nesta semana`}
+                </Text>
+              </AppCard>
+            );
+          })
+        )}
 
         {/* Situação */}
         <AppCard style={styles.statusCard}>
@@ -442,23 +456,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: colors.brand.teal,
   },
-  freqRow: {
-    flexDirection: 'row',
-    gap: spacing[2],
-    marginTop: spacing[4],
-  },
-  freqItem: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: spacing[3],
-    borderRadius: radius.md,
-    backgroundColor: colors.surface.default,
-  },
-  freqValue: {
-    fontFamily: fonts.displaySemibold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: colors.text.primary,
+  remaining: {
+    marginTop: spacing[3],
   },
   statusCard: {
     flexDirection: 'row',
