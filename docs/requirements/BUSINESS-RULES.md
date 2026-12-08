@@ -124,6 +124,47 @@ Aprovado na especificação `.kiro/specs/client-management`. O sistema passa a t
 | Auditoria | Ficam registrados cadastro, edição, desativação e reativação de Cliente, registro e desfazer de pagamento da plataforma, e redefinição e troca de senha. Senha e hash nunca entram no registro. |
 | Demonstração | Contas de demonstração: ADM `usuarioadm` / `senhaadm`, Cliente `clientedemo` / `senhacliente` (Studio Demo) e Aluno `usuarioteste` / `senhateste`. Valem só em desenvolvimento e demonstração. Usuários que já existiam antes da mudança não precisam trocar a senha. |
 
+**Substituído pela seção 2.7:** a lotação padrão do Cliente (`Clients.DefaultSlotCapacity`) deu lugar à lotação padrão de cada Atividade, e a frequência semanal única do Aluno (`Students.WeeklyFrequency`, RN-08, RN-09, RN-14 e a parte de frequência de RN-24) deu lugar à frequência semanal de cada Matrícula. A lotação de um horário passa a contar só os agendamentos da mesma Atividade.
+
+### 2.7 Atividades, Profissionais e Matrículas (aprovado)
+
+Aprovado na especificação `.kiro/specs/studio-activities`. Cada Cliente passa a oferecer Atividades (por exemplo Pilates, Massagem, Depilação). Cada Atividade tem a própria grade de horários, a própria lotação e duração padrão e um Responsável, que é o Profissional que executa o atendimento. As regras de agendamento das seções anteriores continuam valendo onde esta seção não diz o contrário.
+
+**Resposta do usuário (aprovada):**
+
+| ID | Decisão |
+|---|---|
+| E-1 | O Responsável vem de um cadastro de Profissionais, sem login. A Atividade tem um Responsável padrão e cada horário da grade pode ter outro. O mesmo Profissional não pode ter dois horários sobrepostos. |
+| E-2 | O Aluno só agenda nas Atividades em que o Cliente o matriculou. Cada Matrícula tem a sua frequência semanal. A mensalidade do Aluno continua sendo um valor único. |
+| E-3 | Cada Atividade tem lotação padrão e duração padrão. O horário da grade pode ter lotação própria, que tem prioridade. |
+| E-4 | Um bloqueio de horário vale para o estúdio inteiro ou para uma única Atividade. |
+| E-5 | A grade e os agendamentos existentes passam para uma Atividade "Pilates" em cada Cliente existente. Os Alunos atuais ficam matriculados nela com a frequência semanal que já têm. |
+| E-6 | O Cliente cadastra Atividades, Profissionais e Matrículas no Portal. A grade de Horários, no Portal e no App, tem um seletor de Atividade. O Aluno escolhe a Atividade antes do dia e do horário. A agenda mostra a Atividade e o Responsável de cada aula. |
+
+**Regras que decorrem das decisões:**
+
+| Tema | Regra |
+|---|---|
+| Limites | Atividade: nome de 1 a 100 caracteres, único no Cliente sem diferenciar maiúsculas, minúsculas e espaços nas pontas; descrição opcional de até 500 caracteres; duração padrão de 5 a 480 minutos; lotação padrão de 1 a 500 pessoas. Profissional: nome de 1 a 200 caracteres, único no Cliente com a mesma comparação; telefone e e-mail opcionais, com e-mail em formato válido. Matrícula: frequência semanal de 1 a 14 aulas. |
+| Situação | Atividades e Profissionais são desativados e reativados, nunca excluídos. A Atividade inativa mantém horários, Matrículas e agendamentos, mas recusa novos agendamentos e novos horários ("Esta atividade está inativa"). O Profissional que ainda é Responsável padrão de Atividade ativa ou Responsável próprio de horário de Atividade ativa não pode ser desativado; a recusa lista esses vínculos. |
+| Lotação e Responsável efetivos | A lotação do horário é a própria ou, sem ela, a lotação padrão da Atividade. O Responsável do horário é o próprio ou, sem ele, o Responsável padrão da Atividade. Sem nenhum dos dois, aparece "A definir". |
+| Novo horário | Todo horário pertence a uma Atividade ativa do Cliente e não muda de Atividade. O formulário sugere o início na próxima hora cheia e o fim igual ao início mais a duração padrão da Atividade. |
+| Sobreposição na grade | Dois horários da mesma Atividade não podem se sobrepor no mesmo dia da semana. Horários de Atividades diferentes podem se sobrepor. |
+| Conflito de Profissional | O mesmo Profissional não pode ser Responsável efetivo de dois horários sobrepostos no mesmo dia da semana, em qualquer Atividade. A regra vale ao criar ou editar um horário e ao trocar o Responsável padrão de uma Atividade. A mensagem cita o Profissional, a Atividade e o horário em conflito. |
+| Troca de Responsável | Trocar o Responsável próprio de um horário passa para o novo Responsável as aulas futuras não canceladas da mesma Atividade, no mesmo dia da semana e no mesmo intervalo. Trocar o Responsável padrão faz o mesmo nos horários da Atividade sem Responsável próprio. Aulas com data anterior a hoje e aulas canceladas mantêm o Responsável. O Portal informa quantas aulas mudam e pede confirmação. |
+| Bloqueio | O Bloqueio sem Atividade vale para todas as Atividades do Cliente. O Bloqueio com Atividade vale só para ela, e a Atividade precisa ser do Cliente ("Escolha uma atividade do estúdio"). Um horário está bloqueado quando há Bloqueio ativo no mesmo dia da semana, sobreposto ao horário, sem Atividade ou com a Atividade do horário. |
+| Matrículas | O Cliente envia a lista completa de Matrículas no cadastro e na edição do Aluno, e ela substitui a atual. A mesma Atividade não pode aparecer duas vezes. Matrícula nova exige Atividade ativa do Cliente; Matrícula já existente em Atividade inativa pode continuar na lista. Remover uma Matrícula mantém as aulas futuras já marcadas nela. A mensalidade do Aluno continua sendo um valor único. |
+| Consulta do Aluno | O Aluno vê só as Atividades ativas em que tem Matrícula, com a frequência semanal e as aulas restantes na semana, e só consulta os horários dessas Atividades ("Você não está matriculado nesta atividade"). Sem nenhuma Matrícula em Atividade ativa, o Portal e o App mostram "Você ainda não está matriculado em nenhuma atividade. Fale com o seu estúdio." |
+| Vagas | As vagas de um horário contam só os agendamentos não cancelados da mesma Atividade sobrepostos ao horário. |
+| Limite semanal por Matrícula | O Aluno não agenda numa semana (segunda a domingo) em que já tem, na mesma Atividade, agendamentos não cancelados em quantidade igual ou maior que a frequência da Matrícula ("Limite semanal de {Atividade} ({N} aulas) atingido"). Cada Atividade tem o seu limite; uma não consome o da outra. |
+| Sobreposição do Aluno | O Aluno não pode ter dois agendamentos não cancelados sobrepostos, mesmo em Atividades diferentes ("O aluno já tem aula neste horário"). |
+| Agendamento pelo Cliente | O Cliente agenda sem exigir Matrícula, sem limite semanal e podendo passar da lotação. Continuam valendo para ele o horário liberado na grade da Atividade e a sobreposição do Aluno. |
+| Recorrência e transferência | A recorrência exige a Atividade e aplica as regras acima a cada ocorrência. A transferência mantém a Atividade, exige um horário dela no novo dia e horário e grava o Responsável do novo horário. Quando o Aluno transfere para outra semana, vale o limite da Matrícula na nova semana. |
+| Gravação na aula | Cada agendamento guarda a Atividade e o Responsável do horário no momento da reserva ou da transferência. |
+| Acesso | Atividades, Profissionais e Matrículas pertencem a um único Cliente. Pedir um registro de outro Cliente responde "não encontrado" (404). Só o perfil Cliente cadastra e edita; o Aluno só consulta as próprias Atividades e os horários delas; o ADM recebe 403. O cadastro fica só no Portal; o App não tem essas telas. |
+| Auditoria | Ficam registrados cadastro, edição, desativação e reativação de Atividade e de Profissional (valores anteriores e novos), as Matrículas anteriores e novas de cada Aluno e, em cada troca de Responsável, o horário ou a Atividade, o Responsável anterior, o novo e a quantidade de aulas futuras alteradas. |
+| Migração | Cada Cliente existente ganha a Atividade "Pilates" ativa, com 60 minutos, a lotação padrão que o Cliente tinha e sem Responsável padrão. Todos os horários, agendamentos e séries do Cliente passam para ela, e os Bloqueios existentes continuam valendo para todas as Atividades. Cada Aluno ganha uma Matrícula no "Pilates" com a frequência semanal que tinha, limitada a 1 a 14. Com os dados de demonstração ligados, o Studio Demo tem o "Pilates" e o `usuarioteste` fica matriculado nele com 2 aulas por semana. |
+
 ## 3. Regras derivadas (a confirmar)
 
 Estas regras decorrem diretamente das aprovadas, mas exigem uma interpretação. Cada uma está escrita no `requirements.md` com a marcação `[RD-nn]`.

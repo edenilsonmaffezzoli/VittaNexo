@@ -118,3 +118,21 @@ Situação depois da especificação `client-management` (perfis ADM, Cliente e 
 | G-04 | Baixo | O limite de alunos é conferido antes de gravar, sem trava. Dois cadastros ou reativações simultâneos do mesmo Cliente no limite podem passar juntos e deixar um Aluno a mais (mesma classe de problema de A-03). | Observado no código (`StudentService`) |
 | G-05 | Baixo | O ADM não opera dados do estúdio (alunos, agenda, horários, mensalidades de alunos). Não existe acesso de suporte aos dados de um Cliente; o ADM só vê as contagens de Alunos ativos (decisão D-1). | Decisão aprovada |
 | G-06 | Baixo | Há um único login por Cliente (decisão D-7). Funcionários do estúdio compartilham o mesmo usuário e aparecem com o mesmo autor na auditoria. | Decisão aprovada |
+
+---
+
+## Atividades, Profissionais e Matrículas (08/12/2026)
+
+Situação depois da especificação `studio-activities`. As regras estão na seção 2.7 de `docs/requirements/BUSINESS-RULES.md`.
+
+### Limitações conhecidas das Atividades
+
+| ID | Gravidade | Problema | Origem |
+|---|---|---|---|
+| AT-01 | Médio | A lotação por Atividade e o limite semanal por Matrícula são conferidos antes de gravar, sem trava. Dois agendamentos simultâneos podem passar juntos: dois Alunos disputando a última vaga de um horário, ou o mesmo Aluno passando do limite semanal da Atividade. É a mesma classe de problema de A-03 e G-04. | Observado no código (`SchedulingService.CheckOccupancyAsync`, `WeeklyLimitReasonAsync`) |
+| AT-02 | Baixo | O limite semanal e as vagas descontam só os agendamentos cancelados. A aula transferida (situação `Transferred`) continua contando na semana e no horário de destino, que é o comportamento esperado, mas qualquer outra situação futura além de `Cancelled` também contaria. | Observado no código (`SchedulingRepository`, `ActivityRules.WeeklyUsage`) |
+| AT-03 | Baixo | A transferência não confere se a Atividade está inativa. Uma aula já marcada numa Atividade desativada pode ser transferida para outro horário da mesma Atividade. Decisão: desativar não cancela as aulas futuras, e a transferência é tratada como ajuste de uma aula que já existe. | Decisão de implementação (`SchedulingService.TransferAsync`) |
+| AT-04 | Baixo | O conflito de Profissional é conferido só na grade (criação e edição de horário e troca do Responsável padrão). Os agendamentos herdam o Responsável do horário e não passam por nova conferência. O Cliente que agenda passando da lotação, ou uma aula mantida depois da remoção de um horário, não gera aviso de conflito do Profissional. | Observado no código (`ActivityRules.FindGridConflict`) |
+| AT-05 | Alto | O APK instalado no tablet não conhece as Atividades. Depois do deploy da API, ele deixa de agendar (a API passa a exigir `activityId`) e não mostra a grade por Atividade. Precisa de um build novo do App. | Verificado no contrato da API |
+| AT-06 | Médio | O Portal e o App continuam sem testes unitários (A-10). As telas novas de Atividades, Profissionais, Matrículas, grade por Atividade e agendamento foram conferidas só por roteiros de navegador com Playwright. | Verificado (`apps/web/package.json`, `apps/mobile/package.json` sem script de teste) |
+| AT-07 | Baixo | A migração `AddActivities` remove `Students.WeeklyFrequency` e `Clients.DefaultSlotCapacity` depois de copiar os valores para o "Pilates" e as Matrículas. O `Down` recria as colunas a partir desses dados (lotação do "Pilates" e soma das Matrículas em Atividades ativas), mas apaga as tabelas de Atividades, Profissionais e Matrículas e a ligação das aulas com a Atividade e o Responsável. Os Bloqueios de uma Atividade passam a valer para o estúdio inteiro. Nenhum horário, aula, série, Bloqueio ou Aluno é apagado. O backup com `pg_dump` antes do deploy é obrigatório. | Observado no código (`20261208131927_AddActivities.cs`) |
