@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarCheck, CalendarDays, CalendarX, CircleCheck } from 'lucide-react';
 import { api, Scheduling, getErrorMessage } from '../services/api';
-import { Button, Card, ConfirmDialog, EmptyState, ErrorMessage, PageHeader, PageSkeleton, StatCard, useToast } from '../components';
+import { Activity, fetchActivities, fetchProfessionals, Professional } from '../services/activities';
+import { Button, Card, ConfirmDialog, EmptyState, ErrorMessage, PageHeader, PageSkeleton, Select, StatCard, useToast } from '../components';
 import { ScheduleItem } from '../components/ScheduleItem';
 import { fieldClasses } from '../lib/fieldClasses';
 import { formatCalendarDate, toIsoDate } from '../lib/format';
@@ -12,23 +13,55 @@ export default function AdminSchedule() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedDate, setSelectedDate] = useState(toIsoDate());
+  // Filtros da agenda geral (Requisito 9.4). Vazio: todas as Atividades e todos os Profissionais.
+  const [activityId, setActivityId] = useState('');
+  const [professionalId, setProfessionalId] = useState('');
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [professionals, setProfessionals] = useState<Professional[]>([]);
   const [toCancel, setToCancel] = useState<Scheduling | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
 
-  const fetchData = useCallback(async () => {
-    try {
-      // Fetch schedulings for the selected date
-      const schedulingsResponse = await api.get('/api/schedulings', {
-        params: { startDate: selectedDate, endDate: selectedDate },
+  // Opções dos filtros, inclusive inativas: aulas já marcadas nelas continuam na agenda.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchActivities(), fetchProfessionals()])
+      .then(([activityList, professionalList]) => {
+        if (cancelled) return;
+        setActivities(activityList);
+        setProfessionals(professionalList);
+      })
+      .catch(() => {
+        // Sem as opções, a agenda continua funcionando sem filtro.
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Só a resposta do pedido mais recente vale: trocar data ou filtro rápido não mostra uma lista antiga.
+  const requestRef = useRef(0);
+
+  const fetchData = useCallback(async () => {
+    const request = ++requestRef.current;
+    try {
+      const schedulingsResponse = await api.get<Scheduling[]>('/api/schedulings', {
+        params: {
+          startDate: selectedDate,
+          endDate: selectedDate,
+          activityId: activityId || undefined,
+          professionalId: professionalId || undefined,
+        },
+      });
+      if (request !== requestRef.current) return;
       setSchedulings(schedulingsResponse.data);
       setError('');
     } catch (err) {
+      if (request !== requestRef.current) return;
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
     } finally {
-      setIsLoading(false);
+      if (request === requestRef.current) setIsLoading(false);
     }
-  }, [selectedDate]);
+  }, [selectedDate, activityId, professionalId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
@@ -60,6 +93,7 @@ export default function AdminSchedule() {
 
   const dateLabel = formatCalendarDate(selectedDate);
   const count = (status: string) => schedulings.filter((s) => s.status === status).length;
+  const filtered = !!(activityId || professionalId);
 
   return (
     <div className="space-y-6">
@@ -83,6 +117,25 @@ export default function AdminSchedule() {
         }
       />
 
+      <section aria-label="Filtros" className="grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
+        <Select label="Atividade" value={activityId} onChange={(e) => setActivityId(e.target.value)}>
+          <option value="">Todas</option>
+          {activities.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.isActive ? a.name : `${a.name} (inativa)`}
+            </option>
+          ))}
+        </Select>
+        <Select label="Profissional" value={professionalId} onChange={(e) => setProfessionalId(e.target.value)}>
+          <option value="">Todos</option>
+          {professionals.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.isActive ? p.name : `${p.name} (inativo)`}
+            </option>
+          ))}
+        </Select>
+      </section>
+
       {!isLoading && !error && (
         <section aria-label="Resumo do dia" className="grid gap-4 sm:grid-cols-3">
           <StatCard label="Agendadas" value={count('Scheduled')} icon={CalendarCheck} tone="info" />
@@ -97,7 +150,20 @@ export default function AdminSchedule() {
         <ErrorMessage message={error} onRetry={retry} />
       ) : schedulings.length === 0 ? (
         <Card>
-          <EmptyState icon={CalendarDays} title="Nenhum agendamento" message={`Nenhuma aula agendada para ${dateLabel}`} />
+          <EmptyState
+            icon={CalendarDays}
+            title="Nenhum agendamento"
+            message={filtered ? `Nenhuma aula com estes filtros em ${dateLabel}` : `Nenhuma aula agendada para ${dateLabel}`}
+            actionLabel={filtered ? 'Limpar filtros' : undefined}
+            onAction={
+              filtered
+                ? () => {
+                    setActivityId('');
+                    setProfessionalId('');
+                  }
+                : undefined
+            }
+          />
         </Card>
       ) : (
         <Card padding="none" className="overflow-hidden">
@@ -128,7 +194,9 @@ export default function AdminSchedule() {
       <ConfirmDialog
         open={!!toCancel}
         title="Cancelar esta aula?"
-        message={toCancel ? `Tem certeza que deseja cancelar a aula de ${toCancel.studentName}?` : undefined}
+        message={
+          toCancel ? `Tem certeza que deseja cancelar a aula de ${toCancel.activityName} de ${toCancel.studentName}?` : undefined
+        }
         confirmLabel="Cancelar aula"
         tone="danger"
         loading={isCancelling}

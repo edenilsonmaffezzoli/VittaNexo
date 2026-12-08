@@ -99,7 +99,6 @@ export interface ClientDetail {
   maxStudents: number;
   planAmount: number;
   dueDay: number;
-  defaultSlotCapacity: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string | null;

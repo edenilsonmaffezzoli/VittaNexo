@@ -31,10 +31,6 @@ function isNotFound(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 404;
 }
 
-function studentsLabel(count: number): string {
-  return count === 1 ? '1 aluno' : `${count} alunos`;
-}
-
 /** Item de uma lista de definição; valores vazios aparecem como "Não informado". */
 function Field({ label, value, className }: { label: string; value: ReactNode; className?: string }) {
   const empty = value === null || value === undefined || value === '';
@@ -324,13 +320,6 @@ export default function AdminClientDetail() {
                 </p>
               )}
             </div>
-
-            <p className="mt-5 border-t border-border-subtle/70 pt-4 text-body-sm text-text-secondary">
-              Lotação padrão dos horários:{' '}
-              <span className="font-medium text-text-primary">
-                {studentsLabel(client.defaultSlotCapacity)} por horário
-              </span>
-            </p>
           </Card>
 
           <Card>

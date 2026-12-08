@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowRight, CalendarDays, CalendarPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, Student, Scheduling, getErrorMessage } from '../services/api';
+import { fetchMyActivities, MyActivity, NO_ENROLLMENT_MESSAGE, weeklyUsageLabel } from '../services/activities';
 import { Alert, Badge, Button, Card, EmptyState, ErrorMessage, PageHeader, PageSkeleton } from '../components';
 import { ScheduleItem } from '../components/ScheduleItem';
 import { toIsoDate } from '../lib/format';
@@ -16,20 +17,21 @@ export default function Dashboard() {
 
   const [student, setStudent] = useState<Student | null>(null);
   const [upcoming, setUpcoming] = useState<Scheduling[]>([]);
+  const [activities, setActivities] = useState<MyActivity[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
   const fetchData = useCallback(async () => {
     try {
-      const studentResponse = await api.get('/api/students/me');
+      const [studentResponse, scheduleResponse, myActivities] = await Promise.all([
+        api.get<Student>('/api/students/me'),
+        api.get<Scheduling[]>('/api/schedulings/my', { params: { startDate: toIsoDate() } }),
+        fetchMyActivities(),
+      ]);
+
       setStudent(studentResponse.data);
-
-      const today = toIsoDate();
-      const scheduleResponse = await api.get('/api/schedulings/my', {
-        params: { startDate: today },
-      });
-
-      setUpcoming(scheduleResponse.data.filter((s: Scheduling) => s.status === 'Scheduled'));
+      setUpcoming(scheduleResponse.data.filter((s) => s.status === 'Scheduled'));
+      setActivities(myActivities);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err, 'Erro ao carregar dados'));
@@ -52,10 +54,6 @@ export default function Dashboard() {
   if (error) return <ErrorMessage message={error} onRetry={retry} />;
 
   const isOverdue = student?.paymentStatus === 'Acesso com pendência';
-  const used = student?.usedClassesThisWeek || 0;
-  const remaining = student?.remainingClassesThisWeek || 0;
-  const total = student?.weeklyFrequency || 0;
-  const progress = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0;
   const firstName = (student?.name || user?.username || '').split(' ')[0];
 
   return (
@@ -133,39 +131,58 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          {/* Frequência semanal */}
-          <Card>
-            <div className="flex items-baseline justify-between gap-3">
+          {/* Uso da semana por Matrícula (Requisito 9.5) */}
+          {activities.length === 0 ? (
+            <Card>
               <p className="text-body-sm font-medium text-text-secondary">Aulas nesta semana</p>
-              <p className="tabular text-body-sm text-text-secondary">
-                <span className="font-display text-metric text-text-primary">{used}</span> / {total}
-              </p>
-            </div>
-            <div
-              className="mt-4 h-2 overflow-hidden rounded-pill bg-brand-ink/[0.07]"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={total}
-              aria-valuenow={used}
-              aria-label="Aulas utilizadas na semana"
-            >
-              <div className="h-full rounded-pill bg-brand-teal transition-[width] duration-500 ease-calm" style={{ width: `${progress}%` }} />
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-              {[
-                ['Utilizadas', used],
-                ['Restantes', remaining],
-                ['Total', total],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-md bg-surface-default px-2 py-3">
-                  <p className="tabular font-display text-heading text-text-primary">{value}</p>
-                  <p className="mt-0.5 text-caption text-text-secondary">{label}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
+              <Alert tone="info" className="mt-3">
+                {NO_ENROLLMENT_MESSAGE}
+              </Alert>
+            </Card>
+          ) : (
+            activities.map((activity) => <WeeklyUsageCard key={activity.activityId} activity={activity} />)
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Cartão de uma Matrícula: aulas usadas e restantes na Semana atual. */
+function WeeklyUsageCard({ activity }: { activity: MyActivity }) {
+  const used = activity.usedThisWeek;
+  const total = activity.weeklyFrequency;
+  const remaining = activity.remainingThisWeek;
+  const progress = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0;
+  const full = remaining <= 0;
+
+  return (
+    <Card>
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-body font-semibold text-text-primary">{activity.activityName}</h3>
+          <p className="mt-0.5 text-caption text-text-secondary">Aulas nesta semana</p>
+        </div>
+        <p className="tabular shrink-0 text-body-sm text-text-secondary">
+          <span className="font-display text-metric text-text-primary">{used}</span> / {total}
+        </p>
+      </div>
+      <div
+        className="mt-4 h-2 overflow-hidden rounded-pill bg-brand-ink/[0.07]"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={used}
+        aria-label={`${activity.activityName}: ${weeklyUsageLabel(activity)}`}
+      >
+        <div
+          className={`h-full rounded-pill transition-[width] duration-500 ease-calm ${full ? 'bg-state-warning' : 'bg-brand-teal'}`}
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+      <p className={`mt-3 text-body-sm font-medium ${full ? 'text-state-warning' : 'text-text-secondary'}`}>
+        {full ? 'Limite da semana atingido' : remaining === 1 ? '1 aula restante' : `${remaining} aulas restantes`}
+      </p>
+    </Card>
   );
 }

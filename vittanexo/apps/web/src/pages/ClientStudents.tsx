@@ -1,20 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, UserPlus, Users } from 'lucide-react';
-import { api, Student, CreateStudentRequest, getErrorMessage } from '../services/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import clsx from 'clsx';
+import { KeyRound, Pencil, UserPlus, Users } from 'lucide-react';
+import { api, Student, StudentEnrollment, CreateStudentRequest, UpdateStudentRequest, getErrorMessage } from '../services/api';
+import { fetchActivities } from '../services/activities';
 import { Alert, Badge, Button, Card, EmptyState, ErrorMessage, Input, Modal, PageHeader, PageSkeleton, useToast } from '../components';
+import { EnrollmentsField } from '../components/EnrollmentsField';
 import { useClientAccount } from '../contexts/ClientAccountContext';
 import { formatCurrency, initials } from '../lib/format';
+import { EnrollmentRow, buildEnrollmentRows, isEnrollmentMessage, toEnrollmentRequests } from '../lib/enrollments';
 
 const EMPTY_FORM: CreateStudentRequest = {
   name: '',
   email: '',
   phone: '',
-  weeklyFrequency: 2,
   monthlyAmount: 0,
   dueDay: 10,
   username: '',
   password: '',
 };
+
+/** Dados do Aluno editáveis no modal "Editar aluno" (sem as Matrículas, que ficam nas linhas). */
+interface EditForm {
+  name: string;
+  email: string;
+  phone: string;
+  monthlyAmount: number;
+  dueDay: number;
+}
 
 // Mesmos limites e mensagem da API (Requisito 9.3).
 const TEMP_PASSWORD_MIN = 6;
@@ -28,6 +40,31 @@ function StatusBadge({ active }: { active: boolean }) {
   return <Badge label={active ? 'Ativo' : 'Inativo'} tone={active ? 'success' : 'neutral'} />;
 }
 
+/** Matrículas do Aluno na lista, ex.: "Pilates 2x" (Requisito 3.6). Inativas aparecem apagadas. */
+function EnrollmentChips({ enrollments }: { enrollments: StudentEnrollment[] }) {
+  if (enrollments.length === 0) return <span className="text-body-sm text-text-secondary">Sem atividades</span>;
+  const sorted = [...enrollments].sort(
+    (a, b) => Number(b.activityIsActive) - Number(a.activityIsActive) || a.activityName.localeCompare(b.activityName, 'pt-BR'),
+  );
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label="Atividades">
+      {sorted.map((e) => (
+        <li
+          key={e.activityId}
+          title={e.activityIsActive ? `${e.weeklyFrequency} aulas por semana` : 'Atividade inativa'}
+          className={clsx(
+            'tabular inline-block h-6 max-w-full truncate whitespace-nowrap rounded-pill px-2.5 text-caption font-medium leading-6',
+            e.activityIsActive ? 'bg-brand-mint/60 text-brand-ink' : 'bg-brand-ink/6 text-text-secondary',
+          )}
+        >
+          {`${e.activityName} ${e.weeklyFrequency}x`}
+          {!e.activityIsActive && <span className="sr-only"> (atividade inativa)</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function ClientStudents() {
   const toast = useToast();
   const { account, refresh: refreshAccount } = useClientAccount();
@@ -39,6 +76,19 @@ export default function ClientStudents() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<CreateStudentRequest>(EMPTY_FORM);
   const [createPasswordError, setCreatePasswordError] = useState('');
+
+  // Edição do Aluno com as Matrículas (Requisitos 3.1 e 3.5)
+  const [editTarget, setEditTarget] = useState<Student | null>(null);
+  const [editForm, setEditForm] = useState<EditForm | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  // Seção "Atividades" do modal aberto (cadastro ou edição) — Requisito 3.8
+  const [enrollmentRows, setEnrollmentRows] = useState<EnrollmentRow[] | null>(null);
+  const [activitiesError, setActivitiesError] = useState('');
+  const [enrollmentError, setEnrollmentError] = useState('');
+  const [enrollmentErrorActivityId, setEnrollmentErrorActivityId] = useState<string | undefined>();
+  // Descarta respostas de carregamentos de Atividades de um modal já fechado ou reaberto.
+  const activitiesRequest = useRef(0);
 
   // Redefinição de senha (Requisitos 10.4 e 10.5)
   const [resetTarget, setResetTarget] = useState<Student | null>(null);
@@ -78,10 +128,67 @@ export default function ClientStudents() {
 
   const limitReached = !!account && account.activeStudents >= account.maxStudents;
 
+  /** Carrega as Atividades ativas e monta as linhas da seção com as Matrículas atuais. */
+  const loadEnrollmentRows = async (enrollments: StudentEnrollment[] = []) => {
+    const request = ++activitiesRequest.current;
+    setEnrollmentRows(null);
+    setActivitiesError('');
+    try {
+      const activities = await fetchActivities(true);
+      if (request === activitiesRequest.current) setEnrollmentRows(buildEnrollmentRows(activities, enrollments));
+    } catch (err) {
+      if (request === activitiesRequest.current) setActivitiesError(getErrorMessage(err, 'Erro ao carregar as atividades'));
+    }
+  };
+
+  const clearEnrollmentError = () => {
+    setEnrollmentError('');
+    setEnrollmentErrorActivityId(undefined);
+  };
+
+  const changeEnrollmentRows = (rows: EnrollmentRow[]) => {
+    setEnrollmentRows(rows);
+    clearEnrollmentError();
+  };
+
+  /** Valida as linhas; com erro, mostra a mensagem na seção e devolve `null`. */
+  const validEnrollments = () => {
+    if (!enrollmentRows) {
+      setEnrollmentError('Aguarde o carregamento das atividades');
+      return null;
+    }
+    const result = toEnrollmentRequests(enrollmentRows);
+    if (!result.ok) {
+      setEnrollmentError(result.message);
+      setEnrollmentErrorActivityId(result.activityId);
+      return null;
+    }
+    return result.enrollments;
+  };
+
+  /** Mensagens da API sobre Matrículas ficam na seção; as demais vão para o aviso. */
+  const showSaveError = (err: unknown, fallback: string) => {
+    const message = getErrorMessage(err, fallback);
+    if (isEnrollmentMessage(message)) {
+      setEnrollmentError(message);
+      setEnrollmentErrorActivityId(undefined);
+    } else {
+      toast.error(message);
+    }
+  };
+
   const openCreate = () => {
     setFormData(EMPTY_FORM);
     setCreatePasswordError('');
+    clearEnrollmentError();
     setShowModal(true);
+    loadEnrollmentRows();
+  };
+
+  const closeCreate = () => {
+    if (isSaving) return;
+    activitiesRequest.current++;
+    setShowModal(false);
   };
 
   const handleCreateStudent = async (e: React.FormEvent) => {
@@ -90,17 +197,66 @@ export default function ClientStudents() {
       setCreatePasswordError(TEMP_PASSWORD_MESSAGE);
       return;
     }
+    const enrollments = validEnrollments();
+    if (!enrollments) return;
     setIsSaving(true);
     try {
-      await api.post('/api/students', formData);
+      await api.post('/api/students', { ...formData, enrollments });
       setShowModal(false);
       setFormData(EMPTY_FORM);
       toast.success('Aluno cadastrado.');
     } catch (err) {
-      toast.error(getErrorMessage(err, 'Erro ao criar aluno'));
+      showSaveError(err, 'Erro ao criar aluno');
     } finally {
       setIsSaving(false);
       reload();
+    }
+  };
+
+  const openEdit = (student: Student) => {
+    setEditTarget(student);
+    setEditForm({
+      name: student.name,
+      email: student.email,
+      phone: student.phone ?? '',
+      monthlyAmount: student.monthlyAmount,
+      dueDay: student.dueDay,
+    });
+    clearEnrollmentError();
+    loadEnrollmentRows(student.enrollments ?? []);
+  };
+
+  const closeEdit = () => {
+    if (isUpdating) return;
+    activitiesRequest.current++;
+    setEditTarget(null);
+  };
+
+  const handleUpdateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget || !editForm) return;
+    const enrollments = validEnrollments();
+    if (!enrollments) return;
+    const request: UpdateStudentRequest = {
+      name: editForm.name.trim(),
+      email: editForm.email.trim(),
+      phone: editForm.phone.trim() || null,
+      monthlyAmount: editForm.monthlyAmount,
+      dueDay: editForm.dueDay,
+      // A situação muda pelos botões Ativar e Desativar, que respeitam o limite do plano.
+      isActive: editTarget.isActive,
+      enrollments,
+    };
+    setIsUpdating(true);
+    try {
+      await api.put(`/api/students/${editTarget.id}`, request);
+      setEditTarget(null);
+      toast.success('Aluno atualizado.');
+      reload();
+    } catch (err) {
+      showSaveError(err, 'Erro ao atualizar aluno');
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -152,15 +308,40 @@ export default function ClientStudents() {
   };
 
   const set = <K extends keyof CreateStudentRequest>(key: K, value: CreateStudentRequest[K]) => setFormData({ ...formData, [key]: value });
+  const setEdit = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setEditForm((f) => (f ? { ...f, [key]: value } : f));
+
+  const enrollmentsSection = (disabled: boolean) => (
+    <EnrollmentsField
+      rows={enrollmentRows}
+      onChange={changeEnrollmentRows}
+      loadError={activitiesError || undefined}
+      onRetry={() => loadEnrollmentRows(editTarget?.enrollments ?? [])}
+      error={enrollmentError || undefined}
+      errorActivityId={enrollmentErrorActivityId}
+      disabled={disabled}
+    />
+  );
 
   const studentActions = (student: Student) => {
     // Reativar conta para o limite do plano (Requisito 4.2); desativar sempre é permitido.
     const blockedByLimit = !student.isActive && limitReached;
+    // Na tabela (xl) as ações ficam numa linha; o nome do aluno é que encolhe (truncate).
     return (
-      <div className="flex items-center justify-end gap-1">
-        <Button variant="tertiary" size="sm" onClick={() => openReset(student)} aria-label={`Redefinir senha de ${student.name}`}>
+      <div className="flex flex-wrap items-center justify-end gap-1 xl:flex-nowrap">
+        <Button variant="tertiary" size="sm" onClick={() => openEdit(student)} aria-label={`Editar ${student.name}`}>
+          <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          Editar
+        </Button>
+        <Button
+          variant="tertiary"
+          size="sm"
+          onClick={() => openReset(student)}
+          aria-label={`Redefinir senha de ${student.name}`}
+          title="Redefinir senha"
+        >
           <KeyRound className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-          Redefinir senha
+          {/* Na tabela entre xl e 2xl, só o ícone: o espaço vai para o nome do aluno */}
+          <span className="xl:max-2xl:sr-only">Redefinir senha</span>
         </Button>
         <Button
           variant={student.isActive ? 'tertiary' : 'secondary'}
@@ -215,12 +396,12 @@ export default function ClientStudents() {
         </Card>
       ) : (
         <Card padding="none" className="overflow-hidden">
-          {/* Tabela (telas grandes): com o menu lateral, as colunas e as duas ações só cabem a partir de xl */}
+          {/* Tabela (telas grandes): com o menu lateral, as colunas e as ações só cabem a partir de xl */}
           <table className="hidden w-full text-body-sm xl:table">
             <thead>
               <tr className="border-b border-border-subtle/70 bg-surface-default/60 text-left text-caption uppercase tracking-wider text-text-secondary">
-                <th scope="col" className="w-[36%] px-6 py-3 font-medium">Aluno</th>
-                <th scope="col" className="px-3 py-3 font-medium">Frequência</th>
+                <th scope="col" className="w-[30%] px-6 py-3 font-medium">Aluno</th>
+                <th scope="col" className="px-3 py-3 font-medium">Atividades</th>
                 <th scope="col" className="px-3 py-3 text-right font-medium">Mensalidade</th>
                 <th scope="col" className="px-3 py-3 font-medium">Status</th>
                 <th scope="col" className="px-6 py-3 text-right font-medium">
@@ -243,7 +424,9 @@ export default function ClientStudents() {
                       </div>
                     </div>
                   </td>
-                  <td className="tabular px-3 py-4 text-text-primary">{student.weeklyFrequency} aulas/semana</td>
+                  <td className="px-3 py-4">
+                    <EnrollmentChips enrollments={student.enrollments ?? []} />
+                  </td>
                   <td className="tabular px-3 py-4 text-right text-text-primary">{formatCurrency(student.monthlyAmount)}</td>
                   <td className="px-3 py-4">
                     <StatusBadge active={student.isActive} />
@@ -265,9 +448,10 @@ export default function ClientStudents() {
                   </div>
                   <StatusBadge active={student.isActive} />
                 </div>
-                <p className="tabular mt-3 text-body-sm text-text-secondary">
-                  {student.weeklyFrequency} aulas/semana · {formatCurrency(student.monthlyAmount)}
-                </p>
+                <div className="mt-3">
+                  <EnrollmentChips enrollments={student.enrollments ?? []} />
+                </div>
+                <p className="tabular mt-2 text-body-sm text-text-secondary">{formatCurrency(student.monthlyAmount)}</p>
                 <div className="mt-2 -mr-2">{studentActions(student)}</div>
               </li>
             ))}
@@ -277,12 +461,12 @@ export default function ClientStudents() {
 
       <Modal
         open={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={closeCreate}
         title="Novo aluno"
         description="O aluno entra com o usuário e a senha provisória definidos aqui."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowModal(false)} disabled={isSaving}>
+            <Button variant="secondary" onClick={closeCreate} disabled={isSaving}>
               Cancelar
             </Button>
             <Button type="submit" form="novo-aluno" loading={isSaving}>
@@ -303,22 +487,17 @@ export default function ClientStudents() {
             <legend className="mb-1 text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary">Plano</legend>
             <div className="grid grid-cols-2 gap-4">
               <Input
-                label="Frequência semanal"
+                label="Valor mensal"
                 type="number"
-                value={String(formData.weeklyFrequency)}
-                onChange={(e) => set('weeklyFrequency', Number(e.target.value))}
+                value={String(formData.monthlyAmount)}
+                onChange={(e) => set('monthlyAmount', Number(e.target.value))}
                 required
               />
               <Input label="Dia de vencimento" type="number" value={String(formData.dueDay)} onChange={(e) => set('dueDay', Number(e.target.value))} required />
             </div>
-            <Input
-              label="Valor mensal"
-              type="number"
-              value={String(formData.monthlyAmount)}
-              onChange={(e) => set('monthlyAmount', Number(e.target.value))}
-              required
-            />
           </fieldset>
+
+          {enrollmentsSection(isSaving)}
 
           <fieldset className="space-y-4 border-t border-border-subtle/70 pt-5">
             <legend className="mb-1 text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary">Acesso</legend>
@@ -339,6 +518,56 @@ export default function ClientStudents() {
             />
           </fieldset>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!editTarget}
+        onClose={closeEdit}
+        title={editTarget ? `Editar ${editTarget.name}` : 'Editar aluno'}
+        description="Altere os dados e as atividades do aluno. As aulas já marcadas continuam valendo."
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeEdit} disabled={isUpdating}>
+              Cancelar
+            </Button>
+            <Button type="submit" form="editar-aluno" loading={isUpdating}>
+              Salvar
+            </Button>
+          </>
+        }
+      >
+        {editForm && (
+          <form id="editar-aluno" onSubmit={handleUpdateStudent} className="space-y-5">
+            <fieldset className="space-y-4">
+              <legend className="mb-1 text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary">Dados pessoais</legend>
+              <Input label="Nome" value={editForm.name} onChange={(e) => setEdit('name', e.target.value)} required />
+              <Input label="E-mail" type="email" value={editForm.email} onChange={(e) => setEdit('email', e.target.value)} required />
+              <Input label="Telefone" value={editForm.phone} onChange={(e) => setEdit('phone', e.target.value)} />
+            </fieldset>
+
+            <fieldset className="space-y-4 border-t border-border-subtle/70 pt-5">
+              <legend className="mb-1 text-caption font-semibold uppercase tracking-[0.12em] text-text-secondary">Plano</legend>
+              <div className="grid grid-cols-2 gap-4">
+                <Input
+                  label="Valor mensal"
+                  type="number"
+                  value={String(editForm.monthlyAmount)}
+                  onChange={(e) => setEdit('monthlyAmount', Number(e.target.value))}
+                  required
+                />
+                <Input
+                  label="Dia de vencimento"
+                  type="number"
+                  value={String(editForm.dueDay)}
+                  onChange={(e) => setEdit('dueDay', Number(e.target.value))}
+                  required
+                />
+              </div>
+            </fieldset>
+
+            {enrollmentsSection(isUpdating)}
+          </form>
+        )}
       </Modal>
 
       <Modal

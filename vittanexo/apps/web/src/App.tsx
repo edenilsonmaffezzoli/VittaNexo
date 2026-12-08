@@ -18,12 +18,15 @@ import ClientDashboard from './pages/ClientDashboard';
 import ClientStudents from './pages/ClientStudents';
 import AdminSchedule from './pages/AdminSchedule';
 import AdminPayments from './pages/AdminPayments';
-import AdminSlots from './pages/AdminSlots';
+import Activities from './pages/Activities';
+import Professionals from './pages/Professionals';
 import AdminClients from './pages/admin/AdminClients';
 import AdminClientDetail from './pages/admin/AdminClientDetail';
 
 // Carregado sob demanda: só o ADM usa os gráficos (Recharts), que ficam fora do pacote principal.
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+// A grade de Horários (com os Bloqueios) é só do Cliente; fora do pacote principal ele fica abaixo de 500 kB.
+const AdminSlots = lazy(() => import('./pages/AdminSlots'));
 
 const STUDIO_ROLES: UserRole[] = ['Client', 'Student'];
 
@@ -107,7 +110,23 @@ function AppRoutes() {
       <Route path="/slots" element={
         <ProtectedRoute>
           <RoleRoute roles={['Client']}>
-            <AdminSlots />
+            <Suspense fallback={<PageSkeleton stats={0} rows={4} label="Carregando horários" />}>
+              <AdminSlots />
+            </Suspense>
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/activities" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Client']}>
+            <Activities />
+          </RoleRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/professionals" element={
+        <ProtectedRoute>
+          <RoleRoute roles={['Client']}>
+            <Professionals />
           </RoleRoute>
         </ProtectedRoute>
       } />

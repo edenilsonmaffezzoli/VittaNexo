@@ -28,10 +28,25 @@ export function addMinutes(hhmm: string, minutes: number): string {
   return fromMinutes(Math.min(toMinutes(hhmm) + minutes, 23 * 60 + 59));
 }
 
-/** Sugestão para um novo horário: a próxima hora cheia, com 60 minutos. */
-export function suggestedTimes(now: Date = new Date()): { start: string; end: string } {
+/**
+ * Sugestão para um novo horário: a próxima hora cheia, com a duração informada
+ * (a Duração_Padrão da Atividade, Requisito 4.2; 60 minutos se omitida).
+ */
+export function suggestedTimes(now: Date = new Date(), durationMinutes = 60): { start: string; end: string } {
   const start = `${pad(Math.min(now.getHours() + 1, 23))}:00`;
-  return { start, end: addMinutes(start, 60) };
+  return { start, end: addMinutes(start, durationMinutes) };
+}
+
+/** Ordem do dia na grade (segunda = 0 … domingo = 6). */
+export const weekdayOrder = (value: number) => WEEKDAYS.findIndex((d) => d.value === value);
+
+/**
+ * Atividade mostrada na grade (Requisito 4.11): a pedida na URL (`?atividade=`), se existir;
+ * senão a primeira ativa; senão a primeira da lista. Null sem Atividades.
+ */
+export function pickActivityId(activities: readonly { id: string; isActive: boolean }[], requested: string | null): string | null {
+  if (requested && activities.some((a) => a.id === requested)) return requested;
+  return (activities.find((a) => a.isActive) ?? activities[0])?.id ?? null;
 }
 
 export const slotRange = (slot: { startTime: string; endTime: string }) =>
@@ -75,16 +90,16 @@ export function editWarnings(
   return warnings;
 }
 
-/** Aviso antes de baixar a lotação padrão abaixo da ocupação de horários que dependem dela. */
-export function defaultCapacityWarnings(slots: AvailableSlot[], nextDefault: number): string[] {
-  const affected = slots.filter((s) => s.capacity === null && s.maxOccupancy > nextDefault);
-  if (affected.length === 0) return [];
-  const list = affected.map((s) => `${weekdayLabel(s.dayOfWeek)} ${slotRange(s)}`).join(', ');
-  return [
-    `${affected.length === 1 ? 'Um horário sem lotação própria já tem' : `${affected.length} horários sem lotação própria já têm`} ` +
-      `dia com mais alunos que ${nextDefault}: ${list}. Os agendamentos marcados continuam; novos ficam bloqueados até abrir vaga.`,
-  ];
+/** Segunda-feira (AAAA-MM-DD) da Semana da data, que vai de segunda a domingo. */
+export function weekStartIso(isoDate: string): string {
+  const [y, m, d] = isoDate.substring(0, 10).split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+/** As duas datas (AAAA-MM-DD) caem na mesma Semana. */
+export const isSameWeek = (a: string, b: string) => weekStartIso(a) === weekStartIso(b);
 
 /** Rótulo de vagas de um horário do dia, na visão do aluno. */
 export function daySlotStatus(slot: DaySlot): string {

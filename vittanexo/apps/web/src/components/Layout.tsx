@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import clsx from 'clsx';
-import { BarChart3, Building2, CalendarClock, CalendarDays, Home, LogOut, Menu, UserRound, Users, Wallet, X } from 'lucide-react';
+import { BarChart3, Building2, CalendarClock, CalendarDays, Contact, Home, Layers, LogOut, Menu, UserRound, Users, Wallet, X } from 'lucide-react';
 import { useAuth, UserRole } from '../contexts/AuthContext';
 import { Logo } from './Logo';
 import { ClientBillingBanner } from './ClientBillingBanner';
@@ -19,6 +19,8 @@ const clientLinks = [
   { to: '/dashboard', label: 'Painel', icon: BarChart3 },
   { to: '/schedule', label: 'Agenda geral', icon: CalendarDays },
   { to: '/slots', label: 'Horários', icon: CalendarClock },
+  { to: '/activities', label: 'Atividades', icon: Layers },
+  { to: '/professionals', label: 'Profissionais', icon: Contact },
   { to: '/students', label: 'Alunos', icon: Users },
   { to: '/payments', label: 'Financeiro', icon: Wallet },
   { to: '/profile', label: 'Perfil', icon: UserRound },
