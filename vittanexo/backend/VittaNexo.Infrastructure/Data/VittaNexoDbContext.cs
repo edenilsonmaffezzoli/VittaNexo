@@ -37,6 +37,9 @@ public class VittaNexoDbContext : DbContext
     public DbSet<SettingParameter> SettingParameters => Set<SettingParameter>();
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<ClientInvoice> ClientInvoices => Set<ClientInvoice>();
+    public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<Professional> Professionals => Set<Professional>();
+    public DbSet<StudentActivity> StudentActivities => Set<StudentActivity>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -104,8 +107,9 @@ public class VittaNexoDbContext : DbContext
             entity.Property(e => e.State).HasMaxLength(Client.StateLength).IsFixedLength();
             entity.Property(e => e.Notes).HasMaxLength(Client.NotesMaxLength);
             entity.Property(e => e.PlanAmount).HasPrecision(10, 2);
-            // DefaultSlotCapacity (padrão 1) e IsActive (padrão true) têm o padrão na entidade.
-            // Um default no banco faria o EF ignorar os valores 0/false enviados no INSERT.
+            // IsActive (padrão true) tem o padrão na entidade.
+            // Um default no banco faria o EF ignorar o valor false enviado no INSERT.
+            // A lotação padrão dos horários passou para a Atividade (Activity.DefaultCapacity).
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Clients_MaxStudents",
@@ -113,8 +117,6 @@ public class VittaNexoDbContext : DbContext
                 t.HasCheckConstraint("CK_Clients_PlanAmount", "\"PlanAmount\" >= 0");
                 t.HasCheckConstraint("CK_Clients_DueDay",
                     $"\"DueDay\" BETWEEN {Client.MinDueDay} AND {Client.MaxDueDay}");
-                t.HasCheckConstraint("CK_Clients_DefaultSlotCapacity",
-                    $"\"DefaultSlotCapacity\" BETWEEN {Client.MinSlotCapacity} AND {Client.MaxSlotCapacity}");
             });
         });
 
@@ -152,13 +154,22 @@ public class VittaNexoDbContext : DbContext
         modelBuilder.Entity<Scheduling>(entity =>
         {
             entity.HasKey(e => e.Id);
-            ConfigureTenantOwned(entity);
+            // O índice composto começa por ClientId e já atende às buscas por Cliente
+            ConfigureTenantOwned(entity, createClientIndex: false);
+            // Sobreposição do próprio Aluno vale entre todas as Atividades: o índice não inclui a Atividade
             entity.HasIndex(e => new { e.ScheduledDate, e.StartTime, e.EndTime, e.StudentId })
                   .HasFilter("\"Status\" <> 3")
                   .IsUnique();
+            entity.HasIndex(e => new { e.ClientId, e.ActivityId, e.ScheduledDate });
+            entity.HasIndex(e => e.ProfessionalId);
             entity.Property(e => e.Status).HasConversion<int>();
             entity.Property(e => e.Type).HasConversion<int>();
             entity.HasOne(e => e.Student).WithMany(s => s.Schedulings).HasForeignKey(e => e.StudentId);
+            entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            // Responsável gravado na reserva; o Profissional é desativado, nunca apagado
+            entity.HasOne(e => e.Professional).WithMany().HasForeignKey(e => e.ProfessionalId)
+                  .OnDelete(DeleteBehavior.Restrict);
         });
 
         // SchedulingSeries
@@ -168,26 +179,85 @@ public class VittaNexoDbContext : DbContext
             ConfigureTenantOwned(entity);
             entity.Property(e => e.DayOfWeek).HasConversion<int>();
             entity.HasOne(e => e.Student).WithMany().HasForeignKey(e => e.StudentId);
+            entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId)
+                  .OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(e => e.Occurrences).WithOne().HasForeignKey(o => o.SeriesId);
         });
 
-        // TimeBlock
+        // TimeBlock (ActivityId nulo: o Bloqueio vale para o estúdio inteiro)
         modelBuilder.Entity<TimeBlock>(entity =>
         {
             entity.HasKey(e => e.Id);
             ConfigureTenantOwned(entity);
             entity.Property(e => e.DayOfWeek).HasConversion<int>();
             entity.Property(e => e.Reason).HasMaxLength(500);
+            entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId)
+                  .IsRequired(false)
+                  .OnDelete(DeleteBehavior.Restrict);
         });
 
-        // AvailableSlot (grade semanal de horários liberados)
+        // AvailableSlot (grade semanal de horários liberados, por Atividade)
         modelBuilder.Entity<AvailableSlot>(entity =>
         {
             entity.HasKey(e => e.Id);
             // O índice composto começa por ClientId e já atende às buscas por Cliente
             ConfigureTenantOwned(entity, createClientIndex: false);
             entity.Property(e => e.DayOfWeek).HasConversion<int>();
-            entity.HasIndex(e => new { e.ClientId, e.DayOfWeek, e.StartTime });
+            entity.HasIndex(e => new { e.ClientId, e.ActivityId, e.DayOfWeek, e.StartTime });
+            entity.HasIndex(e => e.ProfessionalId);
+            entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Professional).WithMany().HasForeignKey(e => e.ProfessionalId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Activity (serviço do Cliente, com grade, lotação e duração próprias)
+        modelBuilder.Entity<Activity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // O índice composto começa por ClientId e já atende às buscas por Cliente.
+            // O nome único por Cliente (sem diferenciar maiúsculas) é validado no serviço.
+            ConfigureTenantOwned(entity, createClientIndex: false);
+            entity.HasIndex(e => new { e.ClientId, e.IsActive });
+            entity.Property(e => e.Name).HasMaxLength(Activity.NameMaxLength).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(Activity.DescriptionMaxLength);
+            // IsActive (padrão true), duração e lotação têm o padrão na entidade, sem default no banco
+            entity.HasOne(e => e.DefaultProfessional).WithMany().HasForeignKey(e => e.DefaultProfessionalId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_Activities_DefaultDurationMinutes",
+                    $"\"DefaultDurationMinutes\" BETWEEN {Activity.MinDurationMinutes} AND {Activity.MaxDurationMinutes}");
+                t.HasCheckConstraint("CK_Activities_DefaultCapacity",
+                    $"\"DefaultCapacity\" BETWEEN {Activity.MinCapacity} AND {Activity.MaxCapacity}");
+            });
+        });
+
+        // Professional (quem executa os atendimentos; sem login)
+        modelBuilder.Entity<Professional>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // O índice composto começa por ClientId e já atende às buscas por Cliente.
+            // O nome único por Cliente (sem diferenciar maiúsculas) é validado no serviço.
+            ConfigureTenantOwned(entity, createClientIndex: false);
+            entity.HasIndex(e => new { e.ClientId, e.IsActive });
+            entity.Property(e => e.Name).HasMaxLength(Professional.NameMaxLength).IsRequired();
+            entity.Property(e => e.Phone).HasMaxLength(Professional.PhoneMaxLength);
+            entity.Property(e => e.Email).HasMaxLength(Professional.EmailMaxLength);
+        });
+
+        // StudentActivity (Matrícula do Aluno numa Atividade)
+        modelBuilder.Entity<StudentActivity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            ConfigureTenantOwned(entity);
+            entity.HasIndex(e => new { e.StudentId, e.ActivityId }).IsUnique();
+            entity.HasOne(e => e.Student).WithMany(s => s.Enrollments).HasForeignKey(e => e.StudentId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(t => t.HasCheckConstraint("CK_StudentActivities_WeeklyFrequency",
+                $"\"WeeklyFrequency\" BETWEEN {StudentActivity.MinWeeklyFrequency} AND {StudentActivity.MaxWeeklyFrequency}"));
         });
 
         // SettingParameter

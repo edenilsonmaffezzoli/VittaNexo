@@ -25,16 +25,19 @@ public class SchedulingsController : ControllerBase
     }
 
     /// <summary>
-    /// Lista todos os agendamentos (apenas Cliente).
+    /// Lista todos os agendamentos (apenas Cliente), com filtros opcionais de Atividade e de
+    /// Profissional Responsável (9.4).
     /// </summary>
     [HttpGet]
     [Authorize(Roles = "Client")]
     public async Task<ActionResult<IEnumerable<SchedulingDto>>> GetAll(
         [FromQuery] DateTime? startDate = null,
         [FromQuery] DateTime? endDate = null,
-        [FromQuery] Guid? studentId = null)
+        [FromQuery] Guid? studentId = null,
+        [FromQuery] Guid? activityId = null,
+        [FromQuery] Guid? professionalId = null)
     {
-        var schedulings = await _schedulingService.GetAllAsync(startDate, endDate, studentId);
+        var schedulings = await _schedulingService.GetAllAsync(startDate, endDate, studentId, activityId, professionalId);
         return Ok(schedulings);
     }
 

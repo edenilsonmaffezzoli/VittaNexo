@@ -8,6 +8,16 @@ public class Scheduling : ITenantOwned
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ClientId { get; set; }
     public Guid StudentId { get; set; }
+
+    /// <summary>Atividade da aula (obrigatória).</summary>
+    public Guid ActivityId { get; set; }
+
+    /// <summary>
+    /// Responsável gravado na reserva: o do Horário naquele momento. Uma troca de Responsável
+    /// atualiza só as Aulas_Futuras. Nulo: "A definir".
+    /// </summary>
+    public Guid? ProfessionalId { get; set; }
+
     public DateTime ScheduledDate { get; set; }
     public TimeSpan StartTime { get; set; }
     public TimeSpan EndTime { get; set; }
@@ -25,6 +35,8 @@ public class Scheduling : ITenantOwned
 
     // Relacionamentos
     public Student? Student { get; set; }
+    public Activity? Activity { get; set; }
+    public Professional? Professional { get; set; }
 }
 
 public enum SchedulingStatus

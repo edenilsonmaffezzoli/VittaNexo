@@ -308,7 +308,6 @@ public class ClientService : IClientService
             MaxStudents = client.MaxStudents,
             PlanAmount = client.PlanAmount,
             DueDay = client.DueDay,
-            DefaultSlotCapacity = client.DefaultSlotCapacity,
             IsActive = client.IsActive,
             CreatedAt = client.CreatedAt,
             UpdatedAt = client.UpdatedAt,

@@ -35,11 +35,13 @@ public class TimeBlockRepository : ITimeBlockRepository
         return await query.ToListAsync();
     }
 
-    public async Task<bool> IsTimeBlockedAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime)
+    public async Task<bool> IsTimeBlockedAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime, Guid activityId)
     {
+        // Mesma regra de ActivityRules.IsBlocked, traduzida para a consulta
         return await _context.TimeBlocks
             .AnyAsync(t => t.DayOfWeek == dayOfWeek
                 && t.IsActive
+                && (t.ActivityId == null || t.ActivityId == activityId)
                 && t.StartTime < endTime
                 && t.EndTime > startTime);
     }

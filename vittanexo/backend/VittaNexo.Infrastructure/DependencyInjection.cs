@@ -21,6 +21,8 @@ public static class DependencyInjection
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IClientInvoiceRepository, ClientInvoiceRepository>();
         services.AddScoped<IAdminDashboardReadRepository, AdminDashboardReadRepository>();
+        services.AddScoped<IProfessionalRepository, ProfessionalRepository>();
+        services.AddScoped<IActivityRepository, ActivityRepository>();
 
         return services;
     }

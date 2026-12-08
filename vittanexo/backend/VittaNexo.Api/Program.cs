@@ -143,12 +143,13 @@ builder.Services.AddScoped<ISchedulingService>(sp =>
     var studentRepo = sp.GetRequiredService<IStudentRepository>();
     var timeBlockRepo = sp.GetRequiredService<ITimeBlockRepository>();
     var slotRepo = sp.GetRequiredService<IAvailableSlotRepository>();
+    var activityRepo = sp.GetRequiredService<IActivityRepository>();
     var clientRepo = sp.GetRequiredService<IClientRepository>();
     var tenant = sp.GetRequiredService<ITenantContext>();
     var paymentRepo = sp.GetRequiredService<IMonthlyPaymentRepository>();
     var auditRepo = sp.GetRequiredService<IAuditLogRepository>();
     
-    return new SchedulingService(schedulingRepo, seriesRepo, studentRepo, timeBlockRepo, slotRepo, clientRepo, tenant, paymentRepo, auditRepo, userId, username, role);
+    return new SchedulingService(schedulingRepo, seriesRepo, studentRepo, timeBlockRepo, slotRepo, activityRepo, clientRepo, tenant, paymentRepo, auditRepo, userId, username, role);
 });
 
 builder.Services.AddScoped<IAvailableSlotService>(sp =>
@@ -159,8 +160,8 @@ builder.Services.AddScoped<IAvailableSlotService>(sp =>
 
     return new AvailableSlotService(
         sp.GetRequiredService<IAvailableSlotRepository>(),
-        sp.GetRequiredService<IClientRepository>(),
-        sp.GetRequiredService<ITenantContext>(),
+        sp.GetRequiredService<IActivityRepository>(),
+        sp.GetRequiredService<IProfessionalRepository>(),
         sp.GetRequiredService<ISchedulingRepository>(),
         sp.GetRequiredService<ITimeBlockRepository>(),
         sp.GetRequiredService<IAuditLogRepository>(),
@@ -219,6 +220,37 @@ builder.Services.AddScoped<IClientService>(sp =>
         sp.GetRequiredService<IUserRepository>(),
         sp.GetRequiredService<IStudentRepository>(),
         sp.GetRequiredService<IClientInvoiceService>(),
+        sp.GetRequiredService<IAuditLogRepository>(),
+        sp.GetRequiredService<TimeProvider>(),
+        userId,
+        username);
+});
+
+// Profissionais do estúdio (Cliente): o autor da auditoria vem das claims da requisição
+builder.Services.AddScoped<IProfessionalService>(sp =>
+{
+    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
+    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
+
+    return new ProfessionalService(
+        sp.GetRequiredService<IProfessionalRepository>(),
+        sp.GetRequiredService<IAuditLogRepository>(),
+        sp.GetRequiredService<TimeProvider>(),
+        userId,
+        username);
+});
+
+// Atividades do estúdio (Cliente) e do Aluno: o autor da auditoria vem das claims da requisição
+builder.Services.AddScoped<IActivityService>(sp =>
+{
+    var httpContext = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var userId = Guid.Parse(httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? Guid.Empty.ToString());
+    var username = httpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
+
+    return new ActivityService(
+        sp.GetRequiredService<IActivityRepository>(),
+        sp.GetRequiredService<IProfessionalRepository>(),
         sp.GetRequiredService<IAuditLogRepository>(),
         sp.GetRequiredService<TimeProvider>(),
         userId,

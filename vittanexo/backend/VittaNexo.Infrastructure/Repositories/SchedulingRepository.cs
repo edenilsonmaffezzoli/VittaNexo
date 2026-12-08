@@ -14,18 +14,21 @@ public class SchedulingRepository : ISchedulingRepository
         _context = context;
     }
 
+    // Agendamentos lidos para exibição trazem o Aluno, a Atividade e o Responsável (9.1), sem N+1
+    private IQueryable<Scheduling> WithDetails() =>
+        _context.Schedulings
+            .Include(s => s.Student)
+            .Include(s => s.Activity)
+            .Include(s => s.Professional);
+
     public async Task<Scheduling?> GetByIdAsync(Guid id)
     {
-        return await _context.Schedulings
-            .Include(s => s.Student)
-            .FirstOrDefaultAsync(s => s.Id == id);
+        return await WithDetails().FirstOrDefaultAsync(s => s.Id == id);
     }
 
     public async Task<IEnumerable<Scheduling>> GetByStudentIdAsync(Guid studentId, DateTime? startDate = null, DateTime? endDate = null)
     {
-        var query = _context.Schedulings
-            .Include(s => s.Student)
-            .Where(s => s.StudentId == studentId);
+        var query = WithDetails().Where(s => s.StudentId == studentId);
 
         if (startDate.HasValue)
             query = query.Where(s => s.ScheduledDate >= startDate.Value);
@@ -35,9 +38,14 @@ public class SchedulingRepository : ISchedulingRepository
         return await query.OrderBy(s => s.ScheduledDate).ThenBy(s => s.StartTime).ToListAsync();
     }
 
-    public async Task<IEnumerable<Scheduling>> GetAllAsync(DateTime? startDate = null, DateTime? endDate = null, Guid? studentId = null)
+    public async Task<IEnumerable<Scheduling>> GetAllAsync(
+        DateTime? startDate = null,
+        DateTime? endDate = null,
+        Guid? studentId = null,
+        Guid? activityId = null,
+        Guid? professionalId = null)
     {
-        var query = _context.Schedulings.Include(s => s.Student).AsQueryable();
+        var query = WithDetails();
 
         if (startDate.HasValue)
             query = query.Where(s => s.ScheduledDate >= startDate.Value);
@@ -45,14 +53,17 @@ public class SchedulingRepository : ISchedulingRepository
             query = query.Where(s => s.ScheduledDate <= endDate.Value);
         if (studentId.HasValue)
             query = query.Where(s => s.StudentId == studentId.Value);
+        if (activityId.HasValue)
+            query = query.Where(s => s.ActivityId == activityId.Value);
+        if (professionalId.HasValue)
+            query = query.Where(s => s.ProfessionalId == professionalId.Value);
 
         return await query.OrderBy(s => s.ScheduledDate).ThenBy(s => s.StartTime).ToListAsync();
     }
 
     public async Task<IEnumerable<Scheduling>> GetByDateRangeAsync(DateTime startDate, DateTime endDate)
     {
-        return await _context.Schedulings
-            .Include(s => s.Student)
+        return await WithDetails()
             .Where(s => s.ScheduledDate >= startDate && s.ScheduledDate <= endDate)
             .OrderBy(s => s.ScheduledDate)
             .ThenBy(s => s.StartTime)
@@ -82,9 +93,10 @@ public class SchedulingRepository : ISchedulingRepository
         return query;
     }
 
-    public async Task<int> CountActiveInWindowAsync(DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
+    public async Task<int> CountActiveInWindowAsync(DateTime date, TimeSpan startTime, TimeSpan endTime, Guid activityId, Guid? excludeId = null)
     {
-        return await ActiveInWindow(date, startTime, endTime, excludeId).CountAsync();
+        return await ActiveInWindow(date, startTime, endTime, excludeId)
+            .CountAsync(s => s.ActivityId == activityId);
     }
 
     public async Task<bool> StudentHasActiveInWindowAsync(Guid studentId, DateTime date, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
@@ -117,19 +129,24 @@ public class SchedulingRepository : ISchedulingRepository
 
     public async Task<Scheduling> UpdateAsync(Scheduling scheduling)
     {
-        _context.Schedulings.Update(scheduling);
+        // Agendamento já rastreado (lido por este contexto): as mudanças são detectadas no
+        // SaveChanges, sem marcar o Aluno, a Atividade e o Responsável carregados como alterados.
+        if (_context.Entry(scheduling).State == EntityState.Detached)
+            _context.Schedulings.Update(scheduling);
+
         await _context.SaveChangesAsync();
         return scheduling;
     }
 
-    public async Task<int> GetWeeklyScheduledCountAsync(Guid studentId, DateTime weekStart)
+    public async Task<int> GetWeeklyActiveCountAsync(Guid studentId, Guid activityId, DateTime weekStart)
     {
-        var weekEnd = weekStart.AddDays(7);
+        var from = weekStart.Date;
+        var weekEnd = from.AddDays(7);
         return await _context.Schedulings
             .CountAsync(s => s.StudentId == studentId
-                && s.ScheduledDate >= weekStart
+                && s.ActivityId == activityId
+                && s.ScheduledDate >= from
                 && s.ScheduledDate < weekEnd
-                && s.Status == SchedulingStatus.Scheduled
                 && s.Status != SchedulingStatus.Cancelled);
     }
 

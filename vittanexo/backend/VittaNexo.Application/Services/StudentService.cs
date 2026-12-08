@@ -26,6 +26,9 @@ public class StudentService : IStudentService
 {
     public const string StudentLimitReachedMessage = "Limite de alunos do plano atingido";
     public const string ClientNotIdentifiedMessage = "Cliente não identificado";
+    public const string EnrollmentFrequencyMessage = "A frequência semanal deve ficar entre 1 e 14 aulas";
+    public const string DuplicateEnrollmentMessage = "A mesma atividade aparece mais de uma vez";
+    public const string InactiveActivityMessage = "Escolha uma atividade ativa";
 
     private readonly IStudentRepository _studentRepository;
     private readonly IUserRepository _userRepository;
@@ -94,6 +97,11 @@ public class StudentService : IStudentService
         // Limite de alunos ativos do plano do Cliente
         await EnsureBelowStudentLimitAsync(clientId);
 
+        // Matrículas: validadas antes de qualquer gravação
+        var enrollmentPlan = await PlanEnrollmentsAsync(
+            Array.Empty<StudentActivity>(),
+            request.Enrollments ?? new List<EnrollmentRequest>());
+
         // Criar usuário com a senha provisória e troca obrigatória no primeiro acesso.
         // O User não tem filtro por Cliente, então o vínculo é gravado explicitamente.
         var user = new User
@@ -111,11 +119,16 @@ public class StudentService : IStudentService
             Name = request.Name,
             Email = request.Email,
             Phone = request.Phone,
-            WeeklyFrequency = request.WeeklyFrequency,
             MonthlyAmount = request.MonthlyAmount,
             DueDay = request.DueDay,
             UserId = user.Id
         };
+        // O Aluno e as Matrículas são gravados juntos; o ClientId vem do Cliente do token
+        foreach (var enrollment in enrollmentPlan.Added)
+        {
+            enrollment.StudentId = student.Id;
+            student.Enrollments.Add(enrollment);
+        }
         student = await _studentRepository.CreateAsync(student);
 
         // Atualizar usuário com studentId
@@ -137,6 +150,9 @@ public class StudentService : IStudentService
             NewValue = System.Text.Json.JsonSerializer.Serialize(new { student.Name, student.Email })
         });
 
+        if (student.Enrollments.Count > 0)
+            await AuditEnrollmentsAsync(student.Id, new List<EnrollmentSnapshot>(), Snapshot(student.Enrollments));
+
         return await MapToDto(student);
     }
 
@@ -150,11 +166,17 @@ public class StudentService : IStudentService
         if (!student.IsActive && request.IsActive)
             await EnsureBelowStudentLimitAsync(RequireClientId());
 
+        // Lista nula mantém as Matrículas; uma lista substitui as atuais (3.1). Tudo é validado
+        // antes de alterar o Aluno.
+        EnrollmentPlan? enrollmentPlan = request.Enrollments is null
+            ? null
+            : await PlanEnrollmentsAsync(student.Enrollments.ToList(), request.Enrollments);
+        var previousEnrollments = Snapshot(student.Enrollments);
+
         var previousValue = System.Text.Json.JsonSerializer.Serialize(new
         {
             student.Name,
             student.Email,
-            student.WeeklyFrequency,
             student.MonthlyAmount,
             student.DueDay,
             student.IsActive
@@ -163,13 +185,21 @@ public class StudentService : IStudentService
         student.Name = request.Name;
         student.Email = request.Email;
         student.Phone = request.Phone;
-        student.WeeklyFrequency = request.WeeklyFrequency;
         student.MonthlyAmount = request.MonthlyAmount;
         student.DueDay = request.DueDay;
         student.IsActive = request.IsActive;
         student.UpdatedAt = DateTime.UtcNow;
 
-        student = await _studentRepository.UpdateAsync(student);
+        if (enrollmentPlan is null)
+        {
+            student = await _studentRepository.UpdateAsync(student);
+        }
+        else
+        {
+            // Matrícula removida não cancela as Aulas_Futuras do Aluno nessa Atividade (3.7)
+            ApplyEnrollmentPlan(student, enrollmentPlan);
+            await _studentRepository.UpdateWithEnrollmentsAsync(student, enrollmentPlan.Added, enrollmentPlan.Removed);
+        }
 
         // Log de auditoria
         await _auditLogRepository.CreateAsync(new AuditLog
@@ -184,12 +214,15 @@ public class StudentService : IStudentService
             {
                 student.Name,
                 student.Email,
-                student.WeeklyFrequency,
                 student.MonthlyAmount,
                 student.DueDay,
                 student.IsActive
             })
         });
+
+        var newEnrollments = Snapshot(student.Enrollments);
+        if (EnrollmentsChanged(previousEnrollments, newEnrollments))
+            await AuditEnrollmentsAsync(student.Id, previousEnrollments, newEnrollments);
 
         return await MapToDto(student);
     }
@@ -308,14 +341,138 @@ public class StudentService : IStudentService
             throw new InvalidOperationException(StudentLimitReachedMessage);
     }
 
+    /// <summary>Matrículas planejadas: incluídas, removidas e com nova Frequência_Semanal.</summary>
+    private sealed record EnrollmentPlan(
+        List<StudentActivity> Added,
+        List<StudentActivity> Removed,
+        List<(StudentActivity Enrollment, int WeeklyFrequency)> Updated);
+
+    /// <summary>Matrícula registrada na auditoria.</summary>
+    private sealed record EnrollmentSnapshot(Guid ActivityId, string ActivityName, int WeeklyFrequency);
+
+    /// <summary>
+    /// Valida a lista pedida contra as Matrículas atuais sem alterar nada (3.2 a 3.5). Matrícula nova
+    /// exige Atividade ativa do Cliente; as já existentes continuam mesmo em Atividade inativa.
+    /// </summary>
+    private async Task<EnrollmentPlan> PlanEnrollmentsAsync(
+        IReadOnlyCollection<StudentActivity> current,
+        IReadOnlyList<EnrollmentRequest> requested)
+    {
+        if (requested.Any(r => r is null
+                || r.WeeklyFrequency < StudentActivity.MinWeeklyFrequency
+                || r.WeeklyFrequency > StudentActivity.MaxWeeklyFrequency))
+            throw new InvalidOperationException(EnrollmentFrequencyMessage);
+
+        if (requested.GroupBy(r => r.ActivityId).Any(g => g.Count() > 1))
+            throw new InvalidOperationException(DuplicateEnrollmentMessage);
+
+        var currentByActivity = current
+            .GroupBy(e => e.ActivityId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var newRequests = requested.Where(r => !currentByActivity.ContainsKey(r.ActivityId)).ToList();
+        // Busca com o filtro por Cliente: Atividade de outro Cliente não é encontrada
+        var activities = newRequests.Count == 0
+            ? new Dictionary<Guid, Activity>()
+            : (await _studentRepository.GetActivitiesByIdsAsync(newRequests.Select(r => r.ActivityId).ToList()))
+                .ToDictionary(a => a.Id);
+
+        var added = new List<StudentActivity>();
+        foreach (var request in newRequests)
+        {
+            if (!activities.TryGetValue(request.ActivityId, out var activity) || !activity.IsActive)
+                throw new InvalidOperationException(InactiveActivityMessage);
+
+            added.Add(new StudentActivity
+            {
+                ActivityId = activity.Id,
+                Activity = activity,
+                WeeklyFrequency = request.WeeklyFrequency
+            });
+        }
+
+        var updated = requested
+            .Where(r => currentByActivity.TryGetValue(r.ActivityId, out var e) && e.WeeklyFrequency != r.WeeklyFrequency)
+            .Select(r => (currentByActivity[r.ActivityId], r.WeeklyFrequency))
+            .ToList();
+
+        var requestedIds = requested.Select(r => r.ActivityId).ToHashSet();
+        var removed = current.Where(e => !requestedIds.Contains(e.ActivityId)).ToList();
+
+        return new EnrollmentPlan(added, removed, updated);
+    }
+
+    private static void ApplyEnrollmentPlan(Student student, EnrollmentPlan plan)
+    {
+        foreach (var (enrollment, weeklyFrequency) in plan.Updated)
+            enrollment.WeeklyFrequency = weeklyFrequency;
+
+        foreach (var enrollment in plan.Removed)
+            student.Enrollments.Remove(enrollment);
+
+        foreach (var enrollment in plan.Added)
+        {
+            enrollment.StudentId = student.Id;
+            student.Enrollments.Add(enrollment);
+        }
+    }
+
+    private static List<EnrollmentSnapshot> Snapshot(IEnumerable<StudentActivity> enrollments) =>
+        enrollments
+            .Select(e => new EnrollmentSnapshot(e.ActivityId, e.Activity?.Name ?? string.Empty, e.WeeklyFrequency))
+            .OrderBy(e => e.ActivityName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(e => e.ActivityId)
+            .ToList();
+
+    private static bool EnrollmentsChanged(List<EnrollmentSnapshot> previous, List<EnrollmentSnapshot> current) =>
+        !previous.Select(e => (e.ActivityId, e.WeeklyFrequency)).ToHashSet()
+            .SetEquals(current.Select(e => (e.ActivityId, e.WeeklyFrequency)));
+
+    /// <summary>Registra as Matrículas anteriores e as novas do Aluno (13.2).</summary>
+    private Task AuditEnrollmentsAsync(Guid studentId, List<EnrollmentSnapshot> previous, List<EnrollmentSnapshot> current) =>
+        _auditLogRepository.CreateAsync(new AuditLog
+        {
+            UserId = _currentUserId,
+            Username = _currentUsername,
+            Operation = AuditOperations.UpdateEnrollments,
+            EntityName = nameof(Student),
+            EntityId = studentId,
+            PreviousValue = System.Text.Json.JsonSerializer.Serialize(previous),
+            NewValue = System.Text.Json.JsonSerializer.Serialize(current)
+        });
+
     private async Task<StudentDto> MapToDto(Student student)
     {
-        var now = DateTime.UtcNow;
-        var weekStart = WeekCalendar.StartOfWeek(WeekCalendar.Today(now));
-        var weekEnd = weekStart.AddDays(7);
+        var weekStart = WeekCalendar.StartOfWeek(WeekCalendar.Today(DateTime.UtcNow));
 
-        var scheduledCount = await _schedulingRepository.GetWeeklyScheduledCountAsync(student.Id, weekStart);
+        // Agendamentos do Aluno na Semana atual, para o uso por Matrícula
+        var bookings = student.Enrollments.Count == 0
+            ? new List<Scheduling>()
+            : (await _schedulingRepository.GetByStudentIdAsync(student.Id, weekStart, weekStart.AddDays(7))
+                ?? Enumerable.Empty<Scheduling>()).ToList();
         var hasOverdue = await _paymentRepository.HasOverduePaymentsAsync(student.Id);
+
+        var enrollments = student.Enrollments
+            .Select(e =>
+            {
+                var used = ActivityRules.WeeklyUsage(bookings, student.Id, e.ActivityId, weekStart);
+                return new StudentEnrollmentDto
+                {
+                    ActivityId = e.ActivityId,
+                    ActivityName = e.Activity?.Name ?? string.Empty,
+                    // Matrícula lida sem a Atividade carregada conta como ativa
+                    ActivityIsActive = e.Activity?.IsActive != false,
+                    WeeklyFrequency = e.WeeklyFrequency,
+                    UsedThisWeek = used,
+                    RemainingThisWeek = Math.Max(0, e.WeeklyFrequency - used)
+                };
+            })
+            .OrderBy(e => e.ActivityName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(e => e.ActivityId)
+            .ToList();
+
+        // Totais antigos: soma das Matrículas em Atividades ativas
+        var active = enrollments.Where(e => e.ActivityIsActive).ToList();
 
         return new StudentDto
         {
@@ -323,14 +480,15 @@ public class StudentService : IStudentService
             Name = student.Name,
             Email = student.Email,
             Phone = student.Phone,
-            WeeklyFrequency = student.WeeklyFrequency,
+            WeeklyFrequency = active.Sum(e => e.WeeklyFrequency),
             MonthlyAmount = student.MonthlyAmount,
             DueDay = student.DueDay,
             IsActive = student.IsActive,
             PaymentStatus = hasOverdue ? "Acesso com pendência" : "Regular",
-            UsedClassesThisWeek = scheduledCount,
-            RemainingClassesThisWeek = Math.Max(0, student.WeeklyFrequency - scheduledCount),
-            CreatedAt = student.CreatedAt
+            UsedClassesThisWeek = active.Sum(e => e.UsedThisWeek),
+            RemainingClassesThisWeek = active.Sum(e => e.RemainingThisWeek),
+            CreatedAt = student.CreatedAt,
+            Enrollments = enrollments
         };
     }
 }

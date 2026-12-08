@@ -20,8 +20,6 @@ public class Client
     public const int MaxMaxStudents = 10000;
     public const int MinDueDay = 1;
     public const int MaxDueDay = 28;
-    public const int MinSlotCapacity = 1;
-    public const int MaxSlotCapacity = 500;
 
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -54,9 +52,6 @@ public class Client
 
     /// <summary>Dia de vencimento da mensalidade da plataforma, de 1 a 28.</summary>
     public int DueDay { get; set; }
-
-    /// <summary>Lotação usada pelos horários liberados que não têm lotação própria, de 1 a 500.</summary>
-    public int DefaultSlotCapacity { get; set; } = 1;
 
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

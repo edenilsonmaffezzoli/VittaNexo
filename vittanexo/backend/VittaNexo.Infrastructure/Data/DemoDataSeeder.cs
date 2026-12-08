@@ -6,8 +6,9 @@ using VittaNexo.Infrastructure.Data.Migrations;
 namespace VittaNexo.Infrastructure.Data;
 
 /// <summary>
-/// Dados de demonstração: Studio Demo, ADM (usuarioadm), Cliente (clientedemo) e Aluno
-/// (usuarioteste), com a mensalidade do aluno e a fatura da plataforma do mês atual.
+/// Dados de demonstração: Studio Demo com a Atividade "Pilates", ADM (usuarioadm), Cliente
+/// (clientedemo) e Aluno (usuarioteste) matriculado no "Pilates", com a mensalidade do aluno e a
+/// fatura da plataforma do mês atual.
 /// Idempotente: só cria o que falta e nunca troca senhas nem perfis de usuários existentes.
 /// </summary>
 public static class DemoDataSeeder
@@ -21,6 +22,12 @@ public static class DemoDataSeeder
     public const string ClientPassword = "senhacliente";
     public const string StudentUsername = "usuarioteste";
     public const string StudentPassword = "senhateste";
+
+    /// <summary>Atividade criada pela migração AddActivities para cada Cliente existente.</summary>
+    public const string PilatesActivityName = "Pilates";
+
+    /// <summary>Aulas por semana da Matrícula do usuarioteste no "Pilates".</summary>
+    public const int DemoWeeklyFrequency = 2;
 
     /// <summary>
     /// Executa o seed. O contexto deve estar sem Cliente no token: as tabelas do estúdio são lidas
@@ -37,9 +44,72 @@ public static class DemoDataSeeder
         var studio = await EnsureStudioDemoAsync(context, cancellationToken);
         await EnsureUsersAsync(context, cancellationToken);
 
+        var pilates = await EnsurePilatesAsync(context, cancellationToken);
+
         var studentUser = await context.Users.FirstAsync(u => u.Username == StudentUsername, cancellationToken);
         await EnsureDemoStudentAsync(context, studentUser, today, cancellationToken);
+        await EnsureDemoEnrollmentAsync(context, studentUser, pilates, cancellationToken);
         await EnsureCurrentInvoiceAsync(context, studio, today, cancellationToken);
+    }
+
+    /// <summary>
+    /// Garante a Atividade "Pilates" do Studio Demo (Requisito 12.6). Procura pelo nome sem diferenciar
+    /// maiúsculas, dando preferência a uma ativa. Uma Atividade existente é usada como está.
+    /// </summary>
+    private static async Task<Activity> EnsurePilatesAsync(VittaNexoDbContext context, CancellationToken ct)
+    {
+        var normalizedName = PilatesActivityName.ToLowerInvariant();
+        var pilates = await context.Activities.IgnoreQueryFilters()
+            .Where(a => a.ClientId == StudioDemoClientId && a.Name.Trim().ToLower() == normalizedName)
+            .OrderByDescending(a => a.IsActive)
+            .ThenBy(a => a.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+        if (pilates != null)
+            return pilates;
+
+        // Mesmos valores da migração AddActivities: 60 minutos, sem Responsável_Padrão
+        pilates = new Activity
+        {
+            ClientId = StudioDemoClientId,
+            Name = PilatesActivityName,
+            DefaultDurationMinutes = 60,
+            DefaultCapacity = 1,
+            IsActive = true
+        };
+        context.Activities.Add(pilates);
+        await context.SaveChangesAsync(ct);
+        return pilates;
+    }
+
+    /// <summary>
+    /// Matrícula do usuarioteste no "Pilates" com 2 aulas por semana (Requisito 12.6).
+    /// Uma Matrícula existente nessa Atividade não é alterada.
+    /// </summary>
+    private static async Task EnsureDemoEnrollmentAsync(
+        VittaNexoDbContext context, User studentUser, Activity pilates, CancellationToken ct)
+    {
+        if (studentUser.StudentId is not { } studentId)
+            return;
+
+        // Só matricula o aluno do Studio Demo: a Matrícula precisa ser do mesmo Cliente da Atividade
+        var belongsToStudio = await context.Students.IgnoreQueryFilters()
+            .AnyAsync(s => s.Id == studentId && s.ClientId == pilates.ClientId, ct);
+        if (!belongsToStudio)
+            return;
+
+        var enrolled = await context.StudentActivities.IgnoreQueryFilters()
+            .AnyAsync(e => e.StudentId == studentId && e.ActivityId == pilates.Id, ct);
+        if (enrolled)
+            return;
+
+        context.StudentActivities.Add(new StudentActivity
+        {
+            ClientId = pilates.ClientId,
+            StudentId = studentId,
+            ActivityId = pilates.Id,
+            WeeklyFrequency = DemoWeeklyFrequency
+        });
+        await context.SaveChangesAsync(ct);
     }
 
     private static async Task<Client> EnsureStudioDemoAsync(VittaNexoDbContext context, CancellationToken ct)
@@ -58,7 +128,6 @@ public static class DemoDataSeeder
             MaxStudents = 50,
             PlanAmount = 0m,
             DueDay = 10,
-            DefaultSlotCapacity = 1,
             IsActive = true
         };
         context.Clients.Add(studio);
@@ -139,7 +208,6 @@ public static class DemoDataSeeder
             ClientId = StudioDemoClientId,
             Name = "Aluno de Demonstração",
             Email = "aluno.demo@vittanexo.local",
-            WeeklyFrequency = 2,
             MonthlyAmount = 300m,
             DueDay = 10,
             UserId = studentUser.Id

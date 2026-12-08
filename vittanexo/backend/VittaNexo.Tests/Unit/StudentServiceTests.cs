@@ -92,7 +92,6 @@ public class StudentServiceTests
         };
         _studentRepoMock.Setup(r => r.GetAllAsync(true)).ReturnsAsync(students);
         _paymentRepoMock.Setup(r => r.HasOverduePaymentsAsync(It.IsAny<Guid>())).ReturnsAsync(false);
-        _schedulingRepoMock.Setup(r => r.GetWeeklyScheduledCountAsync(It.IsAny<Guid>(), It.IsAny<DateTime>())).ReturnsAsync(0);
 
         var result = await _service.GetAllAsync(true);
 
@@ -217,7 +216,6 @@ public class StudentServiceTests
         {
             Name = student.Name,
             Email = student.Email,
-            WeeklyFrequency = 2,
             DueDay = 10,
             IsActive = true
         };
@@ -305,5 +303,292 @@ public class StudentServiceTests
         var result = await _service.HasPaymentPendingAsync(studentId);
 
         Assert.False(result);
+    }
+
+    // ---------- Matrículas ----------
+
+    private static Activity NewActivity(string name, bool isActive = true) => new()
+    {
+        Id = Guid.NewGuid(),
+        ClientId = ClientId,
+        Name = name,
+        DefaultCapacity = 5,
+        IsActive = isActive
+    };
+
+    /// <summary>A busca de Atividades devolve só as do Cliente (as informadas aqui).</summary>
+    private void SetupActivities(params Activity[] activities)
+    {
+        _studentRepoMock.Setup(r => r.GetActivitiesByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids) =>
+                activities.Where(a => ids.Contains(a.Id)).ToList());
+    }
+
+    private static StudentActivity Enroll(Student student, Activity activity, int weeklyFrequency)
+    {
+        var enrollment = new StudentActivity
+        {
+            ClientId = ClientId,
+            StudentId = student.Id,
+            ActivityId = activity.Id,
+            Activity = activity,
+            WeeklyFrequency = weeklyFrequency
+        };
+        student.Enrollments.Add(enrollment);
+        return enrollment;
+    }
+
+    private static UpdateStudentRequest UpdateRequestFor(Student student, List<EnrollmentRequest>? enrollments) => new()
+    {
+        Name = student.Name,
+        Email = student.Email,
+        DueDay = 10,
+        IsActive = student.IsActive,
+        Enrollments = enrollments
+    };
+
+    private static List<(Guid ActivityId, int WeeklyFrequency)> ReadAuditList(string? json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json!);
+        return doc.RootElement.EnumerateArray()
+            .Select(e => (e.GetProperty("ActivityId").GetGuid(), e.GetProperty("WeeklyFrequency").GetInt32()))
+            .ToList();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithEnrollments_SavesThemWithTheStudentAndAudits()
+    {
+        SetupClient(maxStudents: 10, activeStudents: 0);
+        var pilates = NewActivity("Pilates");
+        var massagem = NewActivity("Massagem");
+        SetupActivities(pilates, massagem);
+        Student? saved = null;
+        _studentRepoMock.Setup(r => r.CreateAsync(It.IsAny<Student>()))
+            .Callback((Student s) => saved = new Student { Id = s.Id, Enrollments = s.Enrollments.ToList() })
+            .ReturnsAsync((Student s) => s);
+
+        var request = NewRequest();
+        request.Enrollments = new()
+        {
+            new() { ActivityId = pilates.Id, WeeklyFrequency = 2 },
+            new() { ActivityId = massagem.Id, WeeklyFrequency = 1 }
+        };
+
+        var dto = await _service.CreateAsync(request);
+
+        // As Matrículas chegam ao repositório junto com o Aluno, numa única gravação
+        Assert.NotNull(saved);
+        Assert.Equal(2, saved!.Enrollments.Count);
+        Assert.All(saved.Enrollments, e => Assert.Equal(dto.Id, e.StudentId));
+        Assert.Equal(3, dto.WeeklyFrequency);
+        Assert.Equal(new[] { "Massagem", "Pilates" }, dto.Enrollments.Select(e => e.ActivityName));
+
+        var log = Assert.Single(_auditLogs, l => l.Operation == AuditOperations.UpdateEnrollments);
+        Assert.Equal(nameof(Student), log.EntityName);
+        Assert.Equal(dto.Id, log.EntityId);
+        Assert.Empty(ReadAuditList(log.PreviousValue));
+        Assert.Equal(
+            new[] { (massagem.Id, 1), (pilates.Id, 2) },
+            ReadAuditList(log.NewValue));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task CreateAsync_RefusesFrequencyOutOfRange_BeforeSavingAnything(int frequency)
+    {
+        SetupClient(maxStudents: 10, activeStudents: 0);
+        var pilates = NewActivity("Pilates");
+        SetupActivities(pilates);
+        var request = NewRequest();
+        request.Enrollments = new() { new() { ActivityId = pilates.Id, WeeklyFrequency = frequency } };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
+
+        Assert.Equal("A frequência semanal deve ficar entre 1 e 14 aulas", ex.Message);
+        _userRepoMock.Verify(r => r.CreateAsync(It.IsAny<User>()), Times.Never);
+        _studentRepoMock.Verify(r => r.CreateAsync(It.IsAny<Student>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RefusesDuplicateActivity()
+    {
+        SetupClient(maxStudents: 10, activeStudents: 0);
+        var pilates = NewActivity("Pilates");
+        SetupActivities(pilates);
+        var request = NewRequest();
+        request.Enrollments = new()
+        {
+            new() { ActivityId = pilates.Id, WeeklyFrequency = 1 },
+            new() { ActivityId = pilates.Id, WeeklyFrequency = 2 }
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
+
+        Assert.Equal("A mesma atividade aparece mais de uma vez", ex.Message);
+        _userRepoMock.Verify(r => r.CreateAsync(It.IsAny<User>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]  // Atividade inativa do Cliente
+    [InlineData(false)] // Atividade de outro Cliente: o filtro não a encontra
+    public async Task CreateAsync_RefusesInactiveOrForeignActivity(bool inactiveOfClient)
+    {
+        SetupClient(maxStudents: 10, activeStudents: 0);
+        var inactive = NewActivity("Depilação", isActive: false);
+        SetupActivities(inactive);
+        var request = NewRequest();
+        request.Enrollments = new()
+        {
+            new() { ActivityId = inactiveOfClient ? inactive.Id : Guid.NewGuid(), WeeklyFrequency = 1 }
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
+
+        Assert.Equal("Escolha uma atividade ativa", ex.Message);
+        _userRepoMock.Verify(r => r.CreateAsync(It.IsAny<User>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ReplacesEnrollments_AndAuditsPreviousAndNew()
+    {
+        var pilates = NewActivity("Pilates");
+        var massagem = NewActivity("Massagem");
+        var depilacao = NewActivity("Depilação");
+        SetupActivities(pilates, massagem, depilacao);
+        var student = SetupStudent(isActive: true);
+        Enroll(student, pilates, 2);
+        var removed = Enroll(student, massagem, 1);
+
+        var request = UpdateRequestFor(student, new()
+        {
+            new() { ActivityId = pilates.Id, WeeklyFrequency = 3 },
+            new() { ActivityId = depilacao.Id, WeeklyFrequency = 1 }
+        });
+
+        var dto = await _service.UpdateAsync(student.Id, request);
+
+        Assert.Equal(
+            new[] { (depilacao.Id, 1), (pilates.Id, 3) },
+            student.Enrollments.OrderBy(e => e.Activity!.Name).Select(e => (e.ActivityId, e.WeeklyFrequency)));
+        _studentRepoMock.Verify(r => r.UpdateWithEnrollmentsAsync(
+            student,
+            It.Is<IReadOnlyCollection<StudentActivity>>(a => a.Count == 1 && a.Single().ActivityId == depilacao.Id),
+            It.Is<IReadOnlyCollection<StudentActivity>>(d => d.Count == 1 && d.Single() == removed)), Times.Once);
+        Assert.Equal(4, dto.WeeklyFrequency);
+
+        var log = Assert.Single(_auditLogs, l => l.Operation == AuditOperations.UpdateEnrollments);
+        Assert.Equal(student.Id, log.EntityId);
+        Assert.Equal(new[] { (massagem.Id, 1), (pilates.Id, 2) }, ReadAuditList(log.PreviousValue));
+        Assert.Equal(new[] { (depilacao.Id, 1), (pilates.Id, 3) }, ReadAuditList(log.NewValue));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_KeepsExistingEnrollmentInInactiveActivity()
+    {
+        var inactive = NewActivity("Massagem", isActive: false);
+        SetupActivities(inactive);
+        var student = SetupStudent(isActive: true);
+        var kept = Enroll(student, inactive, 1);
+
+        await _service.UpdateAsync(student.Id, UpdateRequestFor(student, new()
+        {
+            new() { ActivityId = inactive.Id, WeeklyFrequency = 2 }
+        }));
+
+        Assert.Same(kept, Assert.Single(student.Enrollments));
+        Assert.Equal(2, kept.WeeklyFrequency);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RefusesNewEnrollmentInInactiveActivity_WithoutChangingStudent()
+    {
+        var pilates = NewActivity("Pilates");
+        var inactive = NewActivity("Massagem", isActive: false);
+        SetupActivities(pilates, inactive);
+        var student = SetupStudent(isActive: true);
+        Enroll(student, pilates, 2);
+
+        var request = UpdateRequestFor(student, new()
+        {
+            new() { ActivityId = pilates.Id, WeeklyFrequency = 5 },
+            new() { ActivityId = inactive.Id, WeeklyFrequency = 1 }
+        });
+        request.Name = "Outro nome";
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.UpdateAsync(student.Id, request));
+
+        Assert.Equal("Escolha uma atividade ativa", ex.Message);
+        Assert.Equal("Aluno", student.Name);
+        Assert.Equal(2, Assert.Single(student.Enrollments).WeeklyFrequency);
+        _studentRepoMock.Verify(r => r.UpdateAsync(It.IsAny<Student>()), Times.Never);
+        _studentRepoMock.Verify(r => r.UpdateWithEnrollmentsAsync(
+            It.IsAny<Student>(), It.IsAny<IReadOnlyCollection<StudentActivity>>(),
+            It.IsAny<IReadOnlyCollection<StudentActivity>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullEnrollments_KeepsCurrentAndDoesNotAudit()
+    {
+        var pilates = NewActivity("Pilates");
+        var student = SetupStudent(isActive: true);
+        Enroll(student, pilates, 2);
+
+        await _service.UpdateAsync(student.Id, UpdateRequestFor(student, null));
+
+        Assert.Equal(2, Assert.Single(student.Enrollments).WeeklyFrequency);
+        _studentRepoMock.Verify(r => r.UpdateAsync(student), Times.Once);
+        Assert.DoesNotContain(_auditLogs, l => l.Operation == AuditOperations.UpdateEnrollments);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReturnsUsagePerEnrollment_AndSumsOnlyActiveActivities()
+    {
+        var pilates = NewActivity("Pilates");
+        var massagem = NewActivity("Massagem");
+        var inactive = NewActivity("Yoga", isActive: false);
+        var student = SetupStudent(isActive: true);
+        Enroll(student, pilates, 2);
+        Enroll(student, massagem, 3);
+        Enroll(student, inactive, 2);
+
+        var weekStart = WeekCalendar.StartOfWeek(WeekCalendar.Today(DateTime.UtcNow));
+        Scheduling Booking(Activity activity, int dayOffset, SchedulingStatus status = SchedulingStatus.Scheduled) => new()
+        {
+            Id = Guid.NewGuid(),
+            ClientId = ClientId,
+            StudentId = student.Id,
+            ActivityId = activity.Id,
+            ScheduledDate = weekStart.AddDays(dayOffset),
+            StartTime = TimeSpan.FromHours(10),
+            EndTime = TimeSpan.FromHours(11),
+            Status = status
+        };
+        var bookings = new List<Scheduling>
+        {
+            Booking(pilates, 0),
+            Booking(pilates, 1, SchedulingStatus.Cancelled), // cancelada não conta
+            Booking(pilates, -1),                            // semana anterior não conta
+            Booking(massagem, 2), Booking(massagem, 3), Booking(massagem, 4), Booking(massagem, 6),
+            Booking(inactive, 5)
+        };
+        _schedulingRepoMock.Setup(r => r.GetByStudentIdAsync(student.Id, It.IsAny<DateTime?>(), It.IsAny<DateTime?>()))
+            .ReturnsAsync(bookings);
+
+        var dto = await _service.GetByIdAsync(student.Id);
+
+        Assert.NotNull(dto);
+        var byName = dto!.Enrollments.ToDictionary(e => e.ActivityName);
+        Assert.Equal((true, 2, 1, 1), (byName["Pilates"].ActivityIsActive, byName["Pilates"].WeeklyFrequency,
+            byName["Pilates"].UsedThisWeek, byName["Pilates"].RemainingThisWeek));
+        Assert.Equal((true, 3, 4, 0), (byName["Massagem"].ActivityIsActive, byName["Massagem"].WeeklyFrequency,
+            byName["Massagem"].UsedThisWeek, byName["Massagem"].RemainingThisWeek));
+        Assert.Equal((false, 2, 1, 1), (byName["Yoga"].ActivityIsActive, byName["Yoga"].WeeklyFrequency,
+            byName["Yoga"].UsedThisWeek, byName["Yoga"].RemainingThisWeek));
+
+        // Totais antigos: só Atividades ativas
+        Assert.Equal(5, dto.WeeklyFrequency);
+        Assert.Equal(5, dto.UsedClassesThisWeek);
+        Assert.Equal(1, dto.RemainingClassesThisWeek);
     }
 }

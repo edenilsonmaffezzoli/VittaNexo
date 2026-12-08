@@ -10,7 +10,6 @@ public class Student : ITenantOwned
     public string Name { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string? Phone { get; set; }
-    public int WeeklyFrequency { get; set; } = 2; // Aulas por semana
     public decimal MonthlyAmount { get; set; }
     public int DueDay { get; set; } = 10; // Dia de vencimento padrão
     public bool IsActive { get; set; } = true;
@@ -22,4 +21,7 @@ public class Student : ITenantOwned
     public Guid UserId { get; set; }
     public ICollection<Scheduling> Schedulings { get; set; } = new List<Scheduling>();
     public ICollection<MonthlyPayment> MonthlyPayments { get; set; } = new List<MonthlyPayment>();
+
+    /// <summary>Matrículas nas Atividades, cada uma com a sua Frequência_Semanal.</summary>
+    public ICollection<StudentActivity> Enrollments { get; set; } = new List<StudentActivity>();
 }

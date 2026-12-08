@@ -22,11 +22,34 @@ public sealed class RoleAccessFixture : IAsyncLifetime
     public string ClientToken { get; private set; } = string.Empty;
     public string StudentToken { get; private set; } = string.Empty;
 
+    /// <summary>Atividade ativa do Cliente semeado, usada nas rotas que exigem <c>activityId</c>.</summary>
+    public const string ActivityId = "9d4e2b17-5c3a-4f8e-a6b1-2c7d8e9f0a1b";
+
     public async Task InitializeAsync()
     {
         var admin = await Api.SeedAdminAsync();
         var client = await Api.SeedClientAsync();
         var student = await Api.SeedStudentAsync(client.ClientId);
+        await Api.UseDbAsync(async db =>
+        {
+            db.Activities.Add(new VittaNexo.Domain.Entities.Activity
+            {
+                Id = Guid.Parse(ActivityId),
+                ClientId = client.ClientId,
+                Name = "Pilates",
+                DefaultDurationMinutes = 60,
+                DefaultCapacity = 3
+            });
+            // O Aluno só consulta os horários das Atividades em que é matriculado (10.4)
+            db.StudentActivities.Add(new VittaNexo.Domain.Entities.StudentActivity
+            {
+                ClientId = client.ClientId,
+                StudentId = student.StudentId,
+                ActivityId = Guid.Parse(ActivityId),
+                WeeklyFrequency = 2
+            });
+            await db.SaveChangesAsync();
+        });
 
         AdminToken = await Api.LoginTokenAsync(admin.Username, admin.Password);
         ClientToken = await Api.LoginTokenAsync(client.Username, client.Password);
@@ -45,7 +68,7 @@ public sealed class RoleAccessFixture : IAsyncLifetime
 }
 
 /// <summary>
-/// Perfis por rota (Requisitos 1.6, 1.7 e 1.8):
+/// Perfis por rota (Requisitos 1.6, 1.7 e 1.8 da gestão de Clientes; 1.11, 2.8, 10.3, 10.4 e 10.5 das Atividades):
 /// <list type="bullet">
 /// <item>ADM recebe 403 em todas as rotas do estúdio;</item>
 /// <item>Cliente e Aluno recebem 403 nas rotas do ADM (<c>/api/admin/*</c> e <c>/api/audit</c>);</item>
@@ -83,10 +106,11 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         ("GET", $"/api/schedulings/can-schedule/{AnyId}"),
 
         ("GET", "/api/availableslots"),
+        ("GET", $"/api/availableslots?activityId={AnyId}"),
         ("POST", "/api/availableslots"),
         ("PUT", $"/api/availableslots/{AnyId}"),
         ("DELETE", $"/api/availableslots/{AnyId}"),
-        ("PUT", "/api/availableslots/default-capacity"),
+        ("GET", $"/api/availableslots/{AnyId}/professional-change-preview?professionalId={AnyId}"),
 
         ("GET", "/api/timeblocks"),
         ("GET", $"/api/timeblocks/{AnyId}"),
@@ -103,7 +127,30 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         ("GET", "/api/payments/summary"),
         ("POST", "/api/payments/generate/2026/6"),
 
-        ("GET", "/api/client/me")
+        ("GET", "/api/client/me"),
+
+        ("GET", "/api/professionals"),
+        ("GET", "/api/professionals?active=true"),
+        ("GET", $"/api/professionals/{AnyId}"),
+        ("POST", "/api/professionals"),
+        ("PUT", $"/api/professionals/{AnyId}"),
+        ("POST", $"/api/professionals/{AnyId}/deactivate"),
+        ("POST", $"/api/professionals/{AnyId}/activate"),
+
+        ("GET", "/api/activities"),
+        ("GET", "/api/activities?active=true"),
+        ("GET", $"/api/activities/{AnyId}"),
+        ("POST", "/api/activities"),
+        ("PUT", $"/api/activities/{AnyId}"),
+        ("POST", $"/api/activities/{AnyId}/deactivate"),
+        ("POST", $"/api/activities/{AnyId}/activate"),
+        ("GET", $"/api/activities/{AnyId}/professional-change-preview?professionalId={AnyId}")
+    ];
+
+    /// <summary>Rotas do estúdio exclusivas do Aluno: ADM e Cliente recebem 403.</summary>
+    private static readonly (string Method, string Path)[] StudentOnlyStudioRoutes =
+    [
+        ("GET", "/api/activities/mine")
     ];
 
     /// <summary>Rotas do estúdio abertas a Cliente e Aluno (o Aluno só vê e mexe no que é dele): ADM recebe 403.</summary>
@@ -118,7 +165,8 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         ("POST", "/api/schedulings/transfer"),
         ("POST", "/api/schedulings/cancel"),
         ("GET", "/api/payments/my"),
-        ("GET", "/api/availableslots/day?date=2026-06-01")
+        ("GET", "/api/availableslots/day?date=2026-06-01"),
+        ("GET", $"/api/availableslots/day?date=2026-06-01&activityId={AnyId}")
     ];
 
     /// <summary>Rotas do ADM: Cliente e Aluno recebem 403.</summary>
@@ -154,8 +202,10 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         return data;
     }
 
-    public static TheoryData<string, string> StudioRoutes => ToData(ClientOnlyStudioRoutes.Concat(SharedStudioRoutes));
+    public static TheoryData<string, string> StudioRoutes =>
+        ToData(ClientOnlyStudioRoutes.Concat(SharedStudioRoutes).Concat(StudentOnlyStudioRoutes));
     public static TheoryData<string, string> ClientOnlyRoutes => ToData(ClientOnlyStudioRoutes);
+    public static TheoryData<string, string> StudentOnlyRoutes => ToData(StudentOnlyStudioRoutes);
     public static TheoryData<string, string> AdminOnlyRoutes => ToData(AdminRoutes);
 
     // ---------------------------------------------------------------- HTTP
@@ -219,26 +269,63 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         await AssertRoleForbiddenAsync(response, "Student", method, path);
     }
 
+    [Theory]
+    [MemberData(nameof(StudentOnlyRoutes))]
+    public async Task Cliente_RotasExclusivasDoAluno_Recusadas403(string method, string path)
+    {
+        var response = await SendAsync("Client", method, path);
+
+        await AssertRoleForbiddenAsync(response, "Client", method, path);
+    }
+
     // ---------------------------------------------------------------- acessos permitidos
 
     [Theory]
     [InlineData("Client", "/api/students")]
-    [InlineData("Client", "/api/availableslots")]
+    [InlineData("Client", "/api/availableslots?activityId=" + RoleAccessFixture.ActivityId)]
     [InlineData("Client", "/api/client/me")]
-    [InlineData("Client", "/api/availableslots/day?date=2026-06-01")]
+    [InlineData("Client", "/api/professionals")]
+    [InlineData("Client", "/api/activities")]
+    [InlineData("Student", "/api/activities/mine")]
+    [InlineData("Client", "/api/availableslots/day?date=2026-06-01&activityId=" + RoleAccessFixture.ActivityId)]
     [InlineData("Admin", "/api/admin/clients")]
     [InlineData("Admin", "/api/admin/dashboard")]
     [InlineData("Admin", "/api/audit")]
     [InlineData("Student", "/api/students/me")]
     [InlineData("Student", "/api/schedulings/my")]
     [InlineData("Student", "/api/payments/my")]
-    [InlineData("Student", "/api/availableslots/day?date=2026-06-01")]
+    [InlineData("Student", "/api/availableslots/day?date=2026-06-01&activityId=" + RoleAccessFixture.ActivityId)]
     public async Task PerfilCerto_Retorna200(string role, string path)
     {
         var response = await SendAsync(role, "GET", path);
 
         Assert.True(response.StatusCode == HttpStatusCode.OK,
             $"{role} em GET {path}: esperado 200, recebido {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+    }
+
+    /// <summary>A grade e os horários do dia são sempre de uma Atividade: sem ela, 400 (4.11, 7.2).</summary>
+    [Theory]
+    [InlineData("Client", "/api/availableslots")]
+    [InlineData("Client", "/api/availableslots/day?date=2026-06-01")]
+    [InlineData("Student", "/api/availableslots/day?date=2026-06-01")]
+    public async Task GradeEDia_SemAtividade_Retornam400(string role, string path)
+    {
+        var response = await SendAsync(role, "GET", path);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var (_, message) = await ApiFactory.ReadErrorAsync(response);
+        Assert.Equal(AvailableSlotsController.ActivityRequiredMessage, message);
+    }
+
+    /// <summary>Atividade inexistente (ou de outro Cliente) responde como registro inexistente (10.2).</summary>
+    [Theory]
+    [InlineData("Client", $"/api/availableslots?activityId={AnyId}")]
+    [InlineData("Student", $"/api/availableslots/day?date=2026-06-01&activityId={AnyId}")]
+    public async Task GradeEDia_AtividadeDesconhecida_Retornam404(string role, string path)
+    {
+        var response = await SendAsync(role, "GET", path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     // ---------------------------------------------------------------- todas as rotas registradas
@@ -258,7 +345,9 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         typeof(AvailableSlotsController),
         typeof(TimeBlocksController),
         typeof(PaymentsController),
-        typeof(ClientAccountController)
+        typeof(ClientAccountController),
+        typeof(ProfessionalsController),
+        typeof(ActivitiesController)
     ];
 
     private static readonly Type[] OtherControllers = [typeof(AuthController)];
@@ -316,6 +405,37 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
         }
 
         Assert.True(failures.Count == 0, "Rotas acessíveis ao perfil errado:\n" + string.Join("\n", failures));
+    }
+
+    // ---------------------------------------------------------------- sem exclusão (1.11, 2.8)
+
+    [Fact]
+    public void AtividadesEProfissionais_NaoTemRotaDeExclusao()
+    {
+        var endpoints = RegisteredEndpoints()
+            .Where(e => e.Controller == typeof(ActivitiesController) || e.Controller == typeof(ProfessionalsController))
+            .ToList();
+
+        // Garante que a busca encontrou as rotas dos dois controllers antes de procurar o DELETE
+        Assert.Contains(endpoints, e => e.Controller == typeof(ActivitiesController));
+        Assert.Contains(endpoints, e => e.Controller == typeof(ProfessionalsController));
+        var deletes = endpoints
+            .Where(e => string.Equals(e.Method, "DELETE", StringComparison.OrdinalIgnoreCase))
+            .Select(e => $"{e.Controller.Name}.{e.Action.Name}: DELETE /{e.Template}")
+            .ToList();
+        Assert.True(deletes.Count == 0, "Rotas de exclusão encontradas:\n" + string.Join("\n", deletes));
+    }
+
+    /// <summary>O DELETE não é atendido nem para o Cliente, dono das Atividades e dos Profissionais.</summary>
+    [Theory]
+    [InlineData($"/api/activities/{RoleAccessFixture.ActivityId}")]
+    [InlineData($"/api/professionals/{AnyId}")]
+    public async Task Cliente_DeleteEmAtividadeOuProfissional_NaoExiste(string path)
+    {
+        var response = await SendAsync("Client", "DELETE", path);
+
+        Assert.True(response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound,
+            $"Client em DELETE {path}: esperado 405 ou 404, recebido {(int)response.StatusCode}");
     }
 
     // ---------------------------------------------------------------- atributos [Authorize]
@@ -379,7 +499,8 @@ public class RoleAccessTests : IClassFixture<RoleAccessFixture>
             "SchedulingsController.Create", "SchedulingsController.CreateRecurring",
             "SchedulingsController.Transfer", "SchedulingsController.Cancel",
             "PaymentsController.GetMyPayments",
-            "AvailableSlotsController.GetDay"
+            "AvailableSlotsController.GetDay",
+            "ActivitiesController.GetMine"
         };
 
         var actual = RegisteredEndpoints()

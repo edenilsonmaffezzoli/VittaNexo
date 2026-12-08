@@ -8,6 +8,10 @@ public class SchedulingSeries : ITenantOwned
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ClientId { get; set; }
     public Guid StudentId { get; set; }
+
+    /// <summary>Atividade de todas as ocorrências da série (obrigatória).</summary>
+    public Guid ActivityId { get; set; }
+
     public DayOfWeek DayOfWeek { get; set; }
     public TimeSpan StartTime { get; set; }
     public TimeSpan EndTime { get; set; }
@@ -20,5 +24,6 @@ public class SchedulingSeries : ITenantOwned
 
     // Relacionamentos
     public Student? Student { get; set; }
+    public Activity? Activity { get; set; }
     public ICollection<Scheduling> Occurrences { get; set; } = new List<Scheduling>();
 }

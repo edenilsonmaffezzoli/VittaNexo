@@ -91,7 +91,6 @@ public class StudentLimitPropertyTests
             Name = $"Aluno {Guid.NewGuid():N}",
             Email = $"{Guid.NewGuid():N}@teste.local",
             IsActive = isActive,
-            WeeklyFrequency = 2,
             MonthlyAmount = 150m,
             DueDay = 10
         };
@@ -146,7 +145,6 @@ public class StudentLimitPropertyTests
     {
         Name = "Aluno editado",
         Email = "editado@teste.local",
-        WeeklyFrequency = 2,
         MonthlyAmount = 150m,
         DueDay = 10,
         IsActive = isActive
@@ -196,7 +194,6 @@ public class StudentLimitPropertyTests
                 {
                     Name = $"Novo {n}",
                     Email = $"novo{n}@teste.local",
-                    WeeklyFrequency = 2,
                     MonthlyAmount = 150m,
                     DueDay = 10,
                     Username = $"novo{n}-{Guid.NewGuid():N}",

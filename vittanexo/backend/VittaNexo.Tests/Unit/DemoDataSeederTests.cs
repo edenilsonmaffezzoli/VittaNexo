@@ -7,8 +7,9 @@ using VittaNexo.Infrastructure.Data;
 namespace VittaNexo.Tests.Unit;
 
 /// <summary>
-/// Seed de demonstração (Requisitos 15.3 e 15.4): Studio Demo, usuarioadm, clientedemo,
-/// usuarioteste e fatura do mês, sem duplicar nada quando roda de novo.
+/// Seed de demonstração (Requisitos 15.3 e 15.4; studio-activities 12.6): Studio Demo, "Pilates",
+/// usuarioadm, clientedemo, usuarioteste com a Matrícula e fatura do mês, sem duplicar nada quando
+/// roda de novo.
 /// </summary>
 public class DemoDataSeederTests
 {
@@ -75,6 +76,21 @@ public class DemoDataSeederTests
         Assert.Equal(new DateOnly(2026, 1, studio.DueDay), invoice.DueDate);
         Assert.Equal(studio.PlanAmount, invoice.Amount);
 
+        // Atividade "Pilates" do Studio Demo e Matrícula do usuarioteste com 2 aulas (Requisito 12.6)
+        var pilates = await context.Activities.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(studio.Id, pilates.ClientId);
+        Assert.Equal("Pilates", pilates.Name);
+        Assert.True(pilates.IsActive);
+        Assert.Equal(60, pilates.DefaultDurationMinutes);
+        Assert.Equal(1, pilates.DefaultCapacity);
+        Assert.Null(pilates.DefaultProfessionalId);
+
+        var enrollment = await context.StudentActivities.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(studio.Id, enrollment.ClientId);
+        Assert.Equal(student.Id, enrollment.StudentId);
+        Assert.Equal(pilates.Id, enrollment.ActivityId);
+        Assert.Equal(2, enrollment.WeeklyFrequency);
+
         // O aluno aparece para o Cliente do token Studio Demo
         await using var tenantContext = CreateContext(studio.Id);
         Assert.Equal(1, await tenantContext.Students.CountAsync());
@@ -92,6 +108,56 @@ public class DemoDataSeederTests
         Assert.Equal(1, await context.Students.IgnoreQueryFilters().CountAsync());
         Assert.Equal(1, await context.MonthlyPayments.IgnoreQueryFilters().CountAsync());
         Assert.Equal(1, await context.ClientInvoices.CountAsync());
+        Assert.Equal(1, await context.Activities.IgnoreQueryFilters().CountAsync());
+        Assert.Equal(1, await context.StudentActivities.IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
+    public async Task BancoMigrado_UsaOPilatesExistenteEMantemAMatricula()
+    {
+        // Banco migrado: o "Pilates" (com outro nome em caixa) e a Matrícula já existem
+        await SeedAsync();
+        Guid pilatesId;
+        await using (var context = CreateContext())
+        {
+            var pilates = await context.Activities.IgnoreQueryFilters().SingleAsync();
+            pilates.Name = "PILATES";
+            pilates.DefaultCapacity = 4;
+            pilatesId = pilates.Id;
+            var enrollment = await context.StudentActivities.IgnoreQueryFilters().SingleAsync();
+            enrollment.WeeklyFrequency = 5;
+            await context.SaveChangesAsync();
+        }
+
+        await SeedAsync();
+
+        await using var check = CreateContext();
+        var activity = await check.Activities.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(pilatesId, activity.Id);
+        Assert.Equal(4, activity.DefaultCapacity);
+        var kept = await check.StudentActivities.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(pilatesId, kept.ActivityId);
+        Assert.Equal(5, kept.WeeklyFrequency);
+    }
+
+    [Fact]
+    public async Task AlunoSemMatricula_GanhaAMatriculaNoPilates()
+    {
+        // Aluno do usuarioteste já existe, mas sem Matrícula (por exemplo, removida pelo Cliente)
+        await SeedAsync();
+        await using (var context = CreateContext())
+        {
+            context.StudentActivities.RemoveRange(await context.StudentActivities.IgnoreQueryFilters().ToListAsync());
+            await context.SaveChangesAsync();
+        }
+
+        await SeedAsync();
+
+        await using var check = CreateContext();
+        var enrollment = await check.StudentActivities.IgnoreQueryFilters().SingleAsync();
+        var pilates = await check.Activities.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(pilates.Id, enrollment.ActivityId);
+        Assert.Equal(2, enrollment.WeeklyFrequency);
     }
 
     [Fact]

@@ -33,6 +33,10 @@ public static class AuditOperations
     public const string UndoPayment = "UNDO_PAYMENT";
     public const string ChangePassword = "CHANGE_PASSWORD";
     public const string ResetPassword = "RESET_PASSWORD";
+    public const string UpdateEnrollments = "UPDATE_ENROLLMENTS";
     public const string Activate = "ACTIVATE";
     public const string Deactivate = "DEACTIVATE";
+
+    /// <summary>Troca de Responsável que alterou Aulas_Futuras (com a quantidade alterada).</summary>
+    public const string ChangeProfessional = "CHANGE_PROFESSIONAL";
 }

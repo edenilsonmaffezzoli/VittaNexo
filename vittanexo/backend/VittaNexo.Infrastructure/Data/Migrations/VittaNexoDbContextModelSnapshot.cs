@@ -23,6 +23,56 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("VittaNexo.Domain.Entities.Activity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DefaultCapacity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DefaultDurationMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("DefaultProfessionalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DefaultProfessionalId");
+
+                    b.HasIndex("ClientId", "IsActive");
+
+                    b.ToTable("Activities", "vittanexo", t =>
+                        {
+                            t.HasCheckConstraint("CK_Activities_DefaultCapacity", "\"DefaultCapacity\" BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("CK_Activities_DefaultDurationMinutes", "\"DefaultDurationMinutes\" BETWEEN 5 AND 480");
+                        });
+                });
+
             modelBuilder.Entity("VittaNexo.Domain.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -78,6 +128,9 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("Capacity")
                         .HasColumnType("integer");
 
@@ -93,6 +146,9 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.Property<TimeSpan>("EndTime")
                         .HasColumnType("interval");
 
+                    b.Property<Guid?>("ProfessionalId")
+                        .HasColumnType("uuid");
+
                     b.Property<TimeSpan>("StartTime")
                         .HasColumnType("interval");
 
@@ -101,7 +157,11 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClientId", "DayOfWeek", "StartTime");
+                    b.HasIndex("ActivityId");
+
+                    b.HasIndex("ProfessionalId");
+
+                    b.HasIndex("ClientId", "ActivityId", "DayOfWeek", "StartTime");
 
                     b.ToTable("AvailableSlots", "vittanexo");
                 });
@@ -123,9 +183,6 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("DefaultSlotCapacity")
-                        .HasColumnType("integer");
 
                     b.Property<string>("Document")
                         .HasMaxLength(20)
@@ -178,8 +235,6 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
                     b.ToTable("Clients", "vittanexo", t =>
                         {
-                            t.HasCheckConstraint("CK_Clients_DefaultSlotCapacity", "\"DefaultSlotCapacity\" BETWEEN 1 AND 500");
-
                             t.HasCheckConstraint("CK_Clients_DueDay", "\"DueDay\" BETWEEN 1 AND 28");
 
                             t.HasCheckConstraint("CK_Clients_MaxStudents", "\"MaxStudents\" BETWEEN 1 AND 10000");
@@ -304,10 +359,51 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.ToTable("MonthlyPayments", "vittanexo");
                 });
 
+            modelBuilder.Entity("VittaNexo.Domain.Entities.Professional", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId", "IsActive");
+
+                    b.ToTable("Professionals", "vittanexo");
+                });
+
             modelBuilder.Entity("VittaNexo.Domain.Entities.Scheduling", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("CancellationReason")
@@ -327,6 +423,9 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
                     b.Property<int?>("OccurrenceNumber")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("ProfessionalId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("ScheduledDate")
                         .HasColumnType("timestamp with time zone");
@@ -351,11 +450,15 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClientId");
+                    b.HasIndex("ActivityId");
+
+                    b.HasIndex("ProfessionalId");
 
                     b.HasIndex("SeriesId");
 
                     b.HasIndex("StudentId");
+
+                    b.HasIndex("ClientId", "ActivityId", "ScheduledDate");
 
                     b.HasIndex("ScheduledDate", "StartTime", "EndTime", "StudentId")
                         .IsUnique()
@@ -368,6 +471,9 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ClientId")
@@ -404,6 +510,8 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActivityId");
 
                     b.HasIndex("ClientId");
 
@@ -473,9 +581,6 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("WeeklyFrequency")
-                        .HasColumnType("integer");
-
                     b.HasKey("Id");
 
                     b.HasIndex("ClientId");
@@ -486,10 +591,49 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.ToTable("Students", "vittanexo");
                 });
 
+            modelBuilder.Entity("VittaNexo.Domain.Entities.StudentActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("WeeklyFrequency")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("StudentId", "ActivityId")
+                        .IsUnique();
+
+                    b.ToTable("StudentActivities", "vittanexo", t =>
+                        {
+                            t.HasCheckConstraint("CK_StudentActivities_WeeklyFrequency", "\"WeeklyFrequency\" BETWEEN 1 AND 14");
+                        });
+                });
+
             modelBuilder.Entity("VittaNexo.Domain.Entities.TimeBlock", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActivityId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ClientId")
@@ -518,6 +662,8 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActivityId");
 
                     b.HasIndex("ClientId");
 
@@ -578,13 +724,44 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.ToTable("Users", "vittanexo");
                 });
 
-            modelBuilder.Entity("VittaNexo.Domain.Entities.AvailableSlot", b =>
+            modelBuilder.Entity("VittaNexo.Domain.Entities.Activity", b =>
                 {
                     b.HasOne("VittaNexo.Domain.Entities.Client", null)
                         .WithMany()
                         .HasForeignKey("ClientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Professional", "DefaultProfessional")
+                        .WithMany()
+                        .HasForeignKey("DefaultProfessionalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("DefaultProfessional");
+                });
+
+            modelBuilder.Entity("VittaNexo.Domain.Entities.AvailableSlot", b =>
+                {
+                    b.HasOne("VittaNexo.Domain.Entities.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Professional", "Professional")
+                        .WithMany()
+                        .HasForeignKey("ProfessionalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Activity");
+
+                    b.Navigation("Professional");
                 });
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.ClientInvoice", b =>
@@ -615,13 +792,33 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.Navigation("Student");
                 });
 
-            modelBuilder.Entity("VittaNexo.Domain.Entities.Scheduling", b =>
+            modelBuilder.Entity("VittaNexo.Domain.Entities.Professional", b =>
                 {
                     b.HasOne("VittaNexo.Domain.Entities.Client", null)
                         .WithMany()
                         .HasForeignKey("ClientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("VittaNexo.Domain.Entities.Scheduling", b =>
+                {
+                    b.HasOne("VittaNexo.Domain.Entities.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Professional", "Professional")
+                        .WithMany()
+                        .HasForeignKey("ProfessionalId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("VittaNexo.Domain.Entities.SchedulingSeries", null)
                         .WithMany("Occurrences")
@@ -633,11 +830,21 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("Activity");
+
+                    b.Navigation("Professional");
+
                     b.Navigation("Student");
                 });
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.SchedulingSeries", b =>
                 {
+                    b.HasOne("VittaNexo.Domain.Entities.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("VittaNexo.Domain.Entities.Client", null)
                         .WithMany()
                         .HasForeignKey("ClientId")
@@ -649,6 +856,8 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                         .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Activity");
 
                     b.Navigation("Student");
                 });
@@ -670,13 +879,45 @@ namespace VittaNexo.Infrastructure.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("VittaNexo.Domain.Entities.TimeBlock", b =>
+            modelBuilder.Entity("VittaNexo.Domain.Entities.StudentActivity", b =>
                 {
+                    b.HasOne("VittaNexo.Domain.Entities.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("VittaNexo.Domain.Entities.Client", null)
                         .WithMany()
                         .HasForeignKey("ClientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("VittaNexo.Domain.Entities.Student", "Student")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+
+                    b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("VittaNexo.Domain.Entities.TimeBlock", b =>
+                {
+                    b.HasOne("VittaNexo.Domain.Entities.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("VittaNexo.Domain.Entities.Client", null)
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
                 });
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.User", b =>
@@ -701,6 +942,8 @@ namespace VittaNexo.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("VittaNexo.Domain.Entities.Student", b =>
                 {
+                    b.Navigation("Enrollments");
+
                     b.Navigation("MonthlyPayments");
 
                     b.Navigation("Schedulings");

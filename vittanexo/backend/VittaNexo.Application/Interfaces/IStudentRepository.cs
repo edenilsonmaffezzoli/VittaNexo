@@ -10,6 +10,19 @@ public interface IStudentRepository
     Task<IEnumerable<Student>> GetWithPendingPaymentsAsync();
     Task<Student> CreateAsync(Student student);
     Task<Student> UpdateAsync(Student student);
+
+    /// <summary>
+    /// Grava numa única operação o Aluno, as Matrículas novas (<paramref name="added"/>) e a remoção
+    /// das Matrículas que saíram da lista (<paramref name="removed"/>).
+    /// </summary>
+    Task<Student> UpdateWithEnrollmentsAsync(
+        Student student,
+        IReadOnlyCollection<StudentActivity> added,
+        IReadOnlyCollection<StudentActivity> removed);
+
+    /// <summary>Atividades do Cliente do token (filtro global) com os identificadores informados.</summary>
+    Task<IReadOnlyList<Activity>> GetActivitiesByIdsAsync(IReadOnlyCollection<Guid> activityIds);
+
     Task<bool> ExistsAsync(Guid id);
 
     // Consultas agregadas do ADM: ignoram o filtro por Cliente e retornam só contagens,

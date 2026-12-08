@@ -14,31 +14,45 @@ public class AvailableSlotRepository : IAvailableSlotRepository
         _context = context;
     }
 
-    public async Task<IReadOnlyList<AvailableSlot>> GetAllAsync()
+    // Os horários são lidos com a Atividade: a lotação sem valor próprio vem da padrão dela.
+    public async Task<IReadOnlyList<AvailableSlot>> GetAllAsync(Guid? activityId = null)
     {
-        return await _context.AvailableSlots
+        var query = _context.AvailableSlots.Include(s => s.Activity).AsQueryable();
+        if (activityId.HasValue)
+            query = query.Where(s => s.ActivityId == activityId.Value);
+
+        return await query
             .OrderBy(s => s.DayOfWeek)
             .ThenBy(s => s.StartTime)
             .ToListAsync();
     }
 
-    public async Task<IReadOnlyList<AvailableSlot>> GetByDayAsync(DayOfWeek dayOfWeek)
+    public async Task<IReadOnlyList<AvailableSlot>> GetByDayAsync(DayOfWeek dayOfWeek, Guid activityId)
     {
         return await _context.AvailableSlots
-            .Where(s => s.DayOfWeek == dayOfWeek)
+            .Include(s => s.Activity)
+            .Where(s => s.DayOfWeek == dayOfWeek && s.ActivityId == activityId)
             .OrderBy(s => s.StartTime)
             .ToListAsync();
     }
 
     public async Task<AvailableSlot?> GetByIdAsync(Guid id)
     {
-        return await _context.AvailableSlots.FirstOrDefaultAsync(s => s.Id == id);
+        return await _context.AvailableSlots
+            .Include(s => s.Activity)
+            .FirstOrDefaultAsync(s => s.Id == id);
     }
 
-    public async Task<AvailableSlot?> FindAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime)
+    // Horário procurado dentro da Atividade do pedido (7.6), com o Responsável efetivo carregado
+    public async Task<AvailableSlot?> FindAsync(Guid activityId, DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime)
     {
         return await _context.AvailableSlots
-            .FirstOrDefaultAsync(s => s.DayOfWeek == dayOfWeek && s.StartTime == startTime && s.EndTime == endTime);
+            .Include(s => s.Activity).ThenInclude(a => a!.DefaultProfessional)
+            .Include(s => s.Professional)
+            .FirstOrDefaultAsync(s => s.ActivityId == activityId
+                && s.DayOfWeek == dayOfWeek
+                && s.StartTime == startTime
+                && s.EndTime == endTime);
     }
 
     public async Task<AvailableSlot?> FindOverlapAsync(DayOfWeek dayOfWeek, TimeSpan startTime, TimeSpan endTime, Guid? excludeId = null)
@@ -59,9 +73,16 @@ public class AvailableSlotRepository : IAvailableSlotRepository
         return slot;
     }
 
-    public async Task<AvailableSlot> UpdateAsync(AvailableSlot slot)
+    public async Task<AvailableSlot> UpdateAsync(AvailableSlot slot, IReadOnlyCollection<Scheduling>? changedBookings = null)
     {
         _context.AvailableSlots.Update(slot);
+        if (changedBookings is not null)
+        {
+            foreach (var booking in changedBookings)
+                _context.Schedulings.Update(booking);
+        }
+
+        // Uma gravação só: o Horário e as Aulas_Futuras mudam juntos ou nenhum muda
         await _context.SaveChangesAsync();
         return slot;
     }
