@@ -5,8 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { api, Scheduling, getErrorMessage } from '../services/api';
 import {
   Button,
+  CancelSchedulingButton,
   Card,
-  ConfirmDialog,
   EmptyState,
   ErrorMessage,
   PageHeader,
@@ -17,6 +17,7 @@ import {
 } from '../components';
 import { ScheduleItem } from '../components/ScheduleItem';
 import { toIsoDate } from '../lib/format';
+import { canStudentCancel, useCancelScheduling } from '../hooks/useCancelScheduling';
 
 type Tab = 'upcoming' | 'past';
 
@@ -28,8 +29,6 @@ export default function Schedule() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('upcoming');
-  const [toCancel, setToCancel] = useState<Scheduling | null>(null);
-  const [isCancelling, setIsCancelling] = useState(false);
   const [showSchedule, setShowSchedule] = useState(searchParams.get('agendar') === '1');
 
   const fetchSchedulings = useCallback(async () => {
@@ -70,23 +69,8 @@ export default function Schedule() {
     fetchSchedulings();
   };
 
-  const handleCancel = async () => {
-    if (!toCancel) return;
-    setIsCancelling(true);
-    try {
-      await api.post('/api/schedulings/cancel', {
-        schedulingId: toCancel.id,
-        reason: 'Cancelado pelo aluno',
-      });
-      toast.success('Aula cancelada.');
-      setToCancel(null);
-      fetchSchedulings();
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Erro ao cancelar'));
-    } finally {
-      setIsCancelling(false);
-    }
-  };
+  // Cancelamento com um clique (sem confirmação); recarrega a lista em seguida.
+  const { cancel, isCancelling } = useCancelScheduling(fetchSchedulings);
 
   const filteredSchedulings =
     activeTab === 'upcoming' ? schedulings.filter((s) => s.status === 'Scheduled') : schedulings.filter((s) => s.status !== 'Scheduled');
@@ -136,10 +120,8 @@ export default function Schedule() {
               key={scheduling.id}
               scheduling={scheduling}
               actions={
-                scheduling.status === 'Scheduled' && (
-                  <Button variant="tertiary" size="sm" onClick={() => setToCancel(scheduling)}>
-                    Cancelar
-                  </Button>
+                canStudentCancel(scheduling) && (
+                  <CancelSchedulingButton scheduling={scheduling} loading={isCancelling(scheduling.id)} onCancel={cancel} />
                 )
               }
             />
@@ -148,17 +130,6 @@ export default function Schedule() {
       )}
 
       <ScheduleClassModal open={showSchedule} studentId={user?.studentId} onClose={closeSchedule} onScheduled={handleScheduled} />
-
-      <ConfirmDialog
-        open={!!toCancel}
-        title="Cancelar esta aula?"
-        message="Tem certeza que deseja cancelar esta aula?"
-        confirmLabel="Cancelar aula"
-        tone="danger"
-        loading={isCancelling}
-        onConfirm={handleCancel}
-        onCancel={() => setToCancel(null)}
-      />
     </div>
   );
 }

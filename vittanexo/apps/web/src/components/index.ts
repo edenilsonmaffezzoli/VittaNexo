@@ -17,4 +17,5 @@ export { PageHeader } from './PageHeader';
 export { SegmentedControl } from './SegmentedControl';
 export { Logo, AnimatedSymbol } from './Logo';
 export { ScheduleClassModal } from './ScheduleClassModal';
+export { CancelSchedulingButton } from './CancelSchedulingButton';
 export { ChangePasswordForm } from './ChangePasswordForm';

@@ -4,9 +4,10 @@ import { ArrowRight, CalendarDays, CalendarPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api, Student, Scheduling, getErrorMessage } from '../services/api';
 import { fetchMyActivities, MyActivity, NO_ENROLLMENT_MESSAGE, weeklyUsageLabel } from '../services/activities';
-import { Alert, Badge, Button, Card, EmptyState, ErrorMessage, PageHeader, PageSkeleton } from '../components';
+import { Alert, Badge, Button, CancelSchedulingButton, Card, EmptyState, ErrorMessage, PageHeader, PageSkeleton } from '../components';
 import { ScheduleItem } from '../components/ScheduleItem';
 import { toIsoDate } from '../lib/format';
+import { canStudentCancel, useCancelScheduling } from '../hooks/useCancelScheduling';
 
 // Quantidade de aulas listadas no Início. A lista completa fica em Minha agenda.
 const MAX_ITEMS = 5;
@@ -44,6 +45,9 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de dados: o estado só muda depois do await, com a resposta
     fetchData();
   }, [fetchData]);
+
+  // Cancelamento com um clique; recarrega a lista e o uso da semana por Matrícula.
+  const { cancel, isCancelling } = useCancelScheduling(fetchData);
 
   const retry = () => {
     setError('');
@@ -107,7 +111,15 @@ export default function Dashboard() {
           ) : (
             <div className="divide-y divide-border-subtle/70 border-t border-border-subtle/70">
               {upcoming.slice(0, MAX_ITEMS).map((scheduling) => (
-                <ScheduleItem key={scheduling.id} scheduling={scheduling} />
+                <ScheduleItem
+                  key={scheduling.id}
+                  scheduling={scheduling}
+                  actions={
+                    canStudentCancel(scheduling) && (
+                      <CancelSchedulingButton scheduling={scheduling} loading={isCancelling(scheduling.id)} onCancel={cancel} />
+                    )
+                  }
+                />
               ))}
               {upcoming.length > MAX_ITEMS && (
                 <button
